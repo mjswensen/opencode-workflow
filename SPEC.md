@@ -1,0 +1,179 @@
+# OpenCode workflow plugin — specification
+
+An OpenCode V2 plugin that moves an issue through a delivery workflow. It creates a worktree and an implementation session, follows the issue's GitHub PR through draft, CI, review and merge, starts feedback sessions when needed, and cleans up when the work ends.
+
+Source draft: Notion page "OpenCode workflow plugin". This file is the agreed design and supersedes the draft where they differ.
+
+## Architecture
+
+- **Package:** a single Bun/TypeScript package with three parts:
+  - `.`: the server part.
+  - `./gui-experimental`: the Desktop GUI part, built to `dist/gui-experimental.cjs`.
+  - `./rpc`: the typed RPC contract.
+- **Loading:** the plugin is loaded as a local path in the global `opencode.json`, because Desktop only loads GUI parts from the global config. Publishing to npm comes later.
+- **Coordinator:** server instances load per location. One instance, pinned to the **home directory location**, owns every task across all projects.
+  - It's the only writer of task state, because `ctx.storage` is last-write-wins and has no atomic lease.
+  - Instances at any other location do nothing.
+  - The GUI sends every RPC call to the coordinator's location. Calls without a location already go to home. The GUI calls `ensureRunning` from its `setup` to wake the coordinator.
+  - Users must set `"experimental": { "location_idle_timeout": false }`. Otherwise the home location, which has no sessions, may unload.
+  - On every `setup`, the coordinator picks up from storage. Reloads and restarts are expected.
+- **Storage** (`ctx.storage`, global per plugin ID):
+  - `task/<projectID>/<issueID>`: the task record.
+  - `settings/<projectID>`: the project's settings.
+- **Core logic:** a pure function `(task, prSnapshot, settings) → { status, subStatus, actions, hooks }`, unit-tested with `bun test`. `gh`, `git`, shell execution and `ctx` sit behind small adapters that tests replace. The GUI is tested by hand.
+- **Shell execution:**
+  - Scripts, `gh` and `git` run with `Bun.spawn` through the user's login shell, so they get the user's `PATH` and auth.
+  - Every run has a configurable timeout, and the last N KB of output is kept.
+  - User values are passed as environment variables, never interpolated into script text.
+
+## Task record
+
+The record holds:
+- identity: `projectID`, project directory, `issueID`
+- state: `status`, `subStatus`
+- `worktreeDirectory` (the path OpenCode returns, which may carry a `-N` suffix)
+- `branch` as last observed
+- PR: number, URL, last head SHA
+- sessions: IDs and kind (`implement` / `feedback`)
+- `lastFeedbackSha`, and for each hook the last SHA it ran on
+- warnings, the last error and its output tail
+- timestamps
+
+## Statuses
+
+| Status | Meaning |
+| --- | --- |
+| Initializing | The worktree is being created and OpenCode's setup script is running |
+| Implementing | The implementation session exists and no PR has been found yet |
+| Draft | The PR is a draft |
+| Refining › Awaiting CI | A PR check is queued, pending or in progress |
+| Refining › Responding to feedback | Failing checks, merge conflicts or unresolved review threads |
+| Refining › Awaiting review | CI is green, there's no feedback, and the PR isn't approved yet |
+| Ready to merge | CI is green and the PR is approved |
+| Complete | The PR was merged |
+| Closed | The PR was closed without merging |
+| Failed | Worktree creation or branch setup failed. Retry is available |
+| Abandoned | The user abandoned the task |
+
+Initializing → Implementing is one-way. From Implementing on, once a PR exists, every poll **recalculates status from the PR's live state**. For example, a PR moved back to draft returns the task to Draft, and a dismissed approval returns it to Refining. Complete, Closed, Failed and Abandoned are terminal, except that Failed can be retried.
+
+## Workflow
+
+### 1. New task
+- The user enters an issue ID and picks a project. The picker uses `ctx.client.project.list` and defaults to the project of the focused session tab.
+- The issue ID is an opaque string. It must match the project's ID pattern, default `^[A-Za-z0-9._-]+$`.
+- A new task is refused if that project already has a task for the same issue ID that isn't Complete, Closed or Abandoned.
+
+### 2. Initializing
+1. Call `ctx.worktree.create({ projectID, name: issueID, branch: baseRef || undefined })`.
+   - The worktree's location comes from OpenCode's `worktree.directory` config.
+   - It's always detached, starting from `baseRef` if one is set, or the canonical checkout's `HEAD` otherwise. The plugin doesn't run `git fetch`.
+   - `create` resolves after OpenCode's project setup script (`commands.start`) finishes. A setup failure removes the worktree and throws.
+   - Store the directory that `create` returns.
+2. If the project's branch template is set, run `git switch -c <interpolated template>` in the worktree.
+3. Any failure sets the status to **Failed** and records the error. **Retry** runs the step again.
+4. **Recovery:** if the coordinator restarts while a task is Initializing, it checks `ctx.worktree.list`. If the worktree is there, the task continues; if not, the task is marked Failed ("interrupted").
+
+### 3. Implementing
+- Create a session with `ctx.session.create`:
+  - `location.directory` = the worktree
+  - title `<issueID> · Implement`
+  - metadata `{ workflowTask, kind: "implement" }`
+  - the project's agent and model, if set
+- Send the interpolated implementation prompt immediately with `ctx.session.prompt`. If the prompt is empty, the session is still created and nothing is sent.
+
+### 4. Polling
+- **Loop:** one loop runs in the coordinator. It polls about every 60 seconds by default, and about every 20 seconds for tasks in Awaiting CI. Both intervals are configurable per project. Initializing tasks and terminal tasks are skipped.
+- **Each poll, for each task:**
+  - Read the current branch with `git branch --show-current`. If HEAD is detached, report "no branch yet".
+  - Find the PR whose head is that branch with `gh pr list --head <branch>`.
+  - Fetch the PR's state with `gh pr view --json` and GraphQL.
+- **CI is settled** when no check in `statusCheckRollup` is queued, pending or in progress. This applies to all checks, not just required ones.
+- **A check fails** when it completes with a failure, timeout, cancelled or action-required result. Skipped and neutral results count as passing.
+- **Approval:**
+  - If `reviewDecision` is set, use it. It follows branch protection.
+  - If it's empty, the PR counts as approved when it has at least one approval and no outstanding change requests.
+- **Unresolved threads** are taken from GraphQL `reviewThreads.isResolved`.
+- **Mergeability:** if `mergeable` is `UNKNOWN`, the plugin checks again on the next poll and doesn't count it as a conflict.
+
+### 5. Feedback sessions
+- **When:** on entering Responding to feedback, create **at most one feedback session per PR head SHA**.
+  - Title: `<issueID> · Feedback`
+  - Metadata: `kind: "feedback"`
+  - Prompt: the interpolated feedback prompt, sent immediately. An empty prompt means the session is created and nothing is sent.
+- **Manual start:** the card's **Start feedback session** action creates one regardless of the SHA, for review comments that arrive with no new push.
+
+### 6. Hooks
+- Each status can have an optional **on-enter script** per project. Empty means skip.
+- **Environment:** every script gets `ISSUE_ID`, `PR_NUMBER`, `PR_URL` and `BRANCH`, and runs in the worktree directory.
+- **Awaiting review:** this hook runs **once per head SHA**, for example to add a "ready for review" label. That way it runs again after a new push goes through CI and returns to Awaiting review.
+- **Failures:** a failing hook adds a warning to the card and doesn't change the status. **Re-run hook** runs it again.
+
+### 7. Cleanup (Complete, Closed, Abandon)
+1. Archive every unarchived session in the worktree directory with `ctx.session.update({ sessionID, archived: true })`. This includes sessions the user started there by hand.
+2. Run the status's on-enter hook. This also serves as the teardown script.
+3. Call `ctx.worktree.remove` without force. If the worktree is dirty, it's kept and the card shows a warning.
+
+Abandon asks for confirmation.
+
+## Prompt interpolation
+
+Prompts support `{{issueId}}`, `{{prNumber}}`, `{{prUrl}}`, `{{branch}}` and `{{feedback}}`.
+
+`{{feedback}}` is a short summary the plugin generates: the names of failing checks, any merge conflict, and the number of unresolved threads. The agent fetches the details itself with `gh`.
+
+## Project settings
+
+Settings are per project, with no global defaults. Any value left empty or unset means its step is skipped.
+
+- Implementation prompt
+- Feedback prompt
+- Branch name template (for example `ms/{{issueId}}`)
+- Base ref (for example `origin/main`)
+- On-enter script for each status
+- Agent and model for sessions
+- Polling interval and Awaiting CI polling interval
+- Issue ID pattern
+- Script timeout
+
+## GUI (Desktop, `@opencode/plugin/gui`)
+
+- **Entry point:** a `TitlebarItem` opens the workflow board. It sits in the upper right with horizontal tabs, or in the sidebar footer with vertical tabs.
+- **Board container:** a full-window overlay, rendered as a custom layout inside `ctx.dialogs.open` rather than `ui.Dialog`, whose largest size is 880×680. It's kept in one component so it can fall back to `ui.Dialog size="x-large"` if the host changes.
+- **Board layout:**
+  - One Kanban column per status, plus a collapsed column for Complete, Closed, Failed and Abandoned.
+  - A project filter and a "New task" button at the top.
+- **Cards** show:
+  - the issue ID and a project badge
+  - the PR link
+  - the Refining sub-status
+  - warnings and errors
+  - links to the task's sessions
+- **Card actions:**
+  - Open a session: closes the board and runs `ctx.tabs.open({ server: "sidecar", id }, { focus: true })`.
+  - Retry, when the task has Failed
+  - Start feedback session
+  - Re-run hook
+  - Abandon
+- **Notifications:**
+  - The coordinator sends an RPC event on every status change, and the GUI shows a toast.
+  - Responding to feedback, Ready to merge and Failed also trigger `ctx.attention.notify`.
+- **Reconnects:** events are only delivered live, so the GUI fetches the full task list when it opens and when it reconnects.
+- **Settings:** a `SettingsPage` with a project picker, editing `settings/<projectID>`.
+
+## Build order
+
+1. **Coordinator test:** check that the home directory loads as a location, the polling timer survives there with idle unload turned off, and `worktree.create` and `session.create` work across projects.
+2. Server part: task storage, the RPC contract, and `ensureRunning`.
+3. Initializing, then Implementing.
+4. The PR poller, with unit tests for the status logic.
+5. Hooks, feedback sessions and cleanup.
+6. GUI: the titlebar button, the board, card actions, notifications and the settings page.
+7. README covering setup, the required config and the settings.
+
+## Known risks and open facts
+
+- The full-window overlay isn't a supported dialog size.
+- It's unconfirmed that the home location stays loaded with an active timer. The coordinator test resolves this.
+- A setup-script failure may not include the script's output in the error.
+- Plugin storage has no atomic operations. The single-writer coordinator is what keeps task state consistent.
