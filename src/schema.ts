@@ -1,0 +1,89 @@
+import { z } from "zod"
+
+export const STATUSES = [
+  "initializing",
+  "implementing",
+  "draft",
+  "refining",
+  "ready_to_merge",
+  "complete",
+  "closed",
+  "failed",
+  "abandoned",
+] as const
+
+export const Status = z.enum(STATUSES)
+export type Status = z.infer<typeof Status>
+
+/** Statuses after which a task no longer blocks a new task for the same issue. */
+export const ENDED_STATUSES: readonly Status[] = ["complete", "closed", "abandoned"]
+
+export const SubStatus = z.enum(["awaiting_ci", "responding_to_feedback", "awaiting_review"])
+export type SubStatus = z.infer<typeof SubStatus>
+
+export const DEFAULT_ISSUE_ID_PATTERN = "^[A-Za-z0-9._-]+$"
+
+const optionalText = z.string().optional()
+
+export const ModelRef = z.object({ providerID: z.string().min(1), id: z.string().min(1) })
+
+/** Per-project settings. Empty or missing values mean "skip that step" or "use OpenCode's default". */
+export const Settings = z.object({
+  implementationPrompt: optionalText,
+  feedbackPrompt: optionalText,
+  branchTemplate: optionalText,
+  baseRef: optionalText,
+  /** On-enter script for each status. */
+  hooks: z.partialRecord(Status, z.string()).optional(),
+  agent: optionalText,
+  model: ModelRef.optional(),
+  pollIntervalSeconds: z.number().int().min(10).optional(),
+  ciPollIntervalSeconds: z.number().int().min(5).optional(),
+  issueIdPattern: optionalText,
+  scriptTimeoutSeconds: z.number().int().min(1).optional(),
+})
+export type Settings = z.infer<typeof Settings>
+
+export const SessionKind = z.enum(["implement", "feedback"])
+
+export const TaskSession = z.object({
+  id: z.string(),
+  kind: SessionKind,
+  headSha: z.string().optional(),
+  createdAt: z.number(),
+})
+export type TaskSession = z.infer<typeof TaskSession>
+
+export const TaskError = z.object({
+  message: z.string(),
+  output: z.string().optional(),
+  at: z.number(),
+})
+
+export const Pr = z.object({
+  number: z.number().int(),
+  url: z.string(),
+  headSha: z.string().optional(),
+})
+
+export const Task = z.object({
+  /** `<projectID>/<issueID>/<createdAt>` — unique even when an issue is worked on again later. */
+  id: z.string(),
+  projectID: z.string(),
+  projectDirectory: z.string(),
+  issueID: z.string(),
+  status: Status,
+  subStatus: SubStatus.optional(),
+  worktreeDirectory: z.string().optional(),
+  branch: z.string().optional(),
+  pr: Pr.optional(),
+  sessions: z.array(TaskSession),
+  lastFeedbackSha: z.string().optional(),
+  /** Head SHA each status hook last ran on, keyed by status. */
+  hookShas: z.partialRecord(Status, z.string()).optional(),
+  warnings: z.array(z.string()),
+  error: TaskError.optional(),
+  createdAt: z.number(),
+  updatedAt: z.number(),
+})
+export type Task = z.infer<typeof Task>

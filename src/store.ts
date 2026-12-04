@@ -1,0 +1,60 @@
+import { Settings, Task } from "./schema.js"
+
+type Json = null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json }
+
+/** The subset of `ctx.storage` the store needs, so tests can substitute an in-memory map. */
+export interface KV {
+  get(key: string): Promise<unknown>
+  set(key: string, value: Json): Promise<void>
+  remove(key: string): Promise<void>
+  scan(options: { prefix: string; after?: string; limit?: number }): Promise<{
+    entries: readonly { key: string; value: unknown }[]
+    next?: string
+  }>
+}
+
+const TASK_PREFIX = "task/"
+const SETTINGS_PREFIX = "settings/"
+
+export const taskKey = (taskID: string) => `${TASK_PREFIX}${taskID}`
+export const settingsKey = (projectID: string) => `${SETTINGS_PREFIX}${projectID}`
+
+const toJson = (value: unknown) => JSON.parse(JSON.stringify(value)) as Json
+
+export class Store {
+  constructor(
+    private readonly kv: KV,
+    private readonly warn: (message: string) => void = () => {},
+  ) {}
+
+  /** Reads every stored task, skipping (and reporting) records that no longer parse. */
+  async loadTasks(): Promise<Task[]> {
+    const tasks: Task[] = []
+    let after: string | undefined
+    do {
+      const page = await this.kv.scan({ prefix: TASK_PREFIX, after, limit: 100 })
+      for (const entry of page.entries) {
+        const parsed = Task.safeParse(entry.value)
+        if (parsed.success) tasks.push(parsed.data)
+        else this.warn(`Skipping unreadable task record ${entry.key}: ${parsed.error.message}`)
+      }
+      after = page.next
+    } while (after)
+    return tasks
+  }
+
+  saveTask(task: Task) {
+    return this.kv.set(taskKey(task.id), toJson(task))
+  }
+
+  async getSettings(projectID: string): Promise<Settings> {
+    const parsed = Settings.safeParse((await this.kv.get(settingsKey(projectID))) ?? {})
+    if (parsed.success) return parsed.data
+    this.warn(`Ignoring unreadable settings for ${projectID}: ${parsed.error.message}`)
+    return {}
+  }
+
+  saveSettings(projectID: string, settings: Settings) {
+    return this.kv.set(settingsKey(projectID), toJson(settings))
+  }
+}
