@@ -35,6 +35,18 @@ export const Workflow = Rpc.define({
         duplicate: z.object({ taskID: z.string() }),
       },
     },
+    /** Resumes a Failed task from the step that failed. */
+    retryTask: {
+      input: TaskRef,
+      output: z.object({ task: Task }),
+      errors: { not_found: TaskRef, invalid_state: z.object({ status: z.string() }) },
+    },
+    /** Removes a task record only. Its worktree and sessions are left alone. */
+    deleteTask: {
+      input: TaskRef,
+      output: Empty,
+      errors: { not_found: TaskRef },
+    },
     getSettings: {
       input: ProjectRef,
       output: z.object({ settings: Settings }),
@@ -47,5 +59,6 @@ export const Workflow = Rpc.define({
   },
   events: {
     taskUpdated: { schema: z.object({ task: Task, previousStatus: z.string().optional() }) },
+    taskRemoved: { schema: TaskRef },
   },
 })

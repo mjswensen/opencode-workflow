@@ -71,8 +71,20 @@ Initializing → Implementing is one-way. From Implementing on, once a PR exists
    - `create` resolves after OpenCode's project setup script (`commands.start`) finishes. A setup failure removes the worktree and throws.
    - Store the directory that `create` returns.
 2. If the project's branch template is set, run `git switch -c <interpolated template>` in the worktree.
-3. Any failure sets the status to **Failed** and records the error, including the setup script's stderr. A failed setup script leaves the worktree in place, so **Retry** first force-removes the leftover worktree and then runs the step again.
-4. **Recovery:** if the coordinator restarts while a task is Initializing, it checks `ctx.worktree.list`. If the worktree is there, the task continues; if not, the task is marked Failed ("interrupted").
+3. **Failure:** any failure sets the status to **Failed**. The task's `error` records:
+   - the step that failed: `worktree`, `branch` or `session`
+   - the message
+   - the setup script's stderr, when there is one
+   - any `leftoverWorktree`
+4. **Retry** resumes from the failed step:
+   - **`worktree`:** removes the leftover worktree, if one was recorded, and creates a new worktree.
+   - **`branch`:** keeps the worktree and runs the branch step again.
+   - **`session`:** only creates the session again.
+5. **Leftover worktrees:** a failed setup script leaves its worktree behind, but OpenCode's error doesn't say where. The engine compares `git worktree list --porcelain` before and after `create` to find it. A leftover found this way is `confirmed`, and Retry force-removes it.
+6. **Recovery:** if the plugin reloads or OpenCode restarts while a task is Initializing:
+   - If the task's worktree directory is recorded and exists, the task continues from where it stopped.
+   - Otherwise the task is marked Failed ("interrupted"). If exactly one unclaimed worktree is named for the issue (`<issueID>` or `<issueID>-N`), it's recorded as an *unconfirmed* leftover. Retry removes an unconfirmed leftover **without force**, so it never discards uncommitted work.
+   - The unloaded coordinator refuses further writes, so work still in flight from the old instance can't overwrite the new instance's state.
 
 ### 3. Implementing
 - Create a session with `ctx.session.create`:
@@ -115,6 +127,22 @@ Initializing → Implementing is one-way. From Implementing on, once a PR exists
 3. Call `ctx.worktree.remove` without force. If the worktree is dirty, it's kept and the card shows a warning.
 
 Abandon asks for confirmation.
+
+## RPC contract (`src/rpc.ts`, id `opencode-workflow`)
+
+**Methods**
+- `ensureRunning`
+- `listTasks`
+- `getTask`
+- `createTask`, which starts Initializing in the background
+- `retryTask`
+- `deleteTask`, which removes only the record and leaves the worktree and sessions alone
+- `getSettings`
+- `saveSettings`
+
+**Events:** `taskUpdated { task, previousStatus? }` and `taskRemoved { taskID }`.
+
+**Errors:** expected failures are typed RPC errors: `not_found`, `invalid_issue_id`, `duplicate`, `invalid_state` and `invalid_settings`.
 
 ## Prompt interpolation
 

@@ -16,6 +16,7 @@ export interface CoordinatorDeps {
   now?: () => number
   /** Called after every persisted task change. */
   onTaskUpdated?: (task: Task, previousStatus: Status | undefined) => void | Promise<void>
+  onTaskRemoved?: (taskID: string) => void | Promise<void>
 }
 
 /**
@@ -25,6 +26,7 @@ export interface CoordinatorDeps {
 export class Coordinator {
   private readonly tasks = new Map<string, Task>()
   private queue: Promise<unknown> = Promise.resolve()
+  private disposed = false
   private readonly now: () => number
 
   constructor(private readonly deps: CoordinatorDeps) {
@@ -72,8 +74,7 @@ export class Coordinator {
         createdAt: now,
         updatedAt: now,
       }
-      await this.persist(task, undefined)
-      return task
+      return this.persist(task, undefined)
     })
   }
 
@@ -83,8 +84,17 @@ export class Coordinator {
       const current = this.tasks.get(taskID)
       if (!current) throw new CoordinatorError("not_found", `Unknown task ${taskID}`, { taskID })
       const next = { ...change(structuredClone(current)), id: current.id, updatedAt: this.now() }
-      await this.persist(next, current.status)
-      return next
+      return this.persist(next, current.status)
+    })
+  }
+
+  /** Forgets a task. Only the record is removed; its worktree and sessions are left alone. */
+  deleteTask(taskID: string) {
+    return this.exclusive(async () => {
+      if (!this.tasks.has(taskID)) throw new CoordinatorError("not_found", `Unknown task ${taskID}`, { taskID })
+      await this.deps.store.removeTask(taskID)
+      this.tasks.delete(taskID)
+      await this.deps.onTaskRemoved?.(taskID)
     })
   }
 
@@ -112,14 +122,30 @@ export class Coordinator {
     })
   }
 
-  private async persist(task: Task, previousStatus: Status | undefined) {
+  private async persist(input: Task, previousStatus: Status | undefined) {
+    // Drop keys set to `undefined` (e.g. a cleared error): the RPC layer can't encode them,
+    // and this keeps the in-memory copy identical to what storage returns after a restart.
+    const task = JSON.parse(JSON.stringify(input)) as Task
     await this.deps.store.saveTask(task)
     this.tasks.set(task.id, task)
     await this.deps.onTaskUpdated?.(task, previousStatus)
+    return task
+  }
+
+  /**
+   * Stops accepting writes. Called when the plugin unloads, so work still in flight from this
+   * instance can't overwrite state that the next instance has already loaded.
+   */
+  dispose() {
+    this.disposed = true
   }
 
   private exclusive<T>(work: () => Promise<T>): Promise<T> {
-    const run = this.queue.then(work, work)
+    const guarded = () => {
+      if (this.disposed) throw new CoordinatorError("disposed", "The coordinator has been unloaded", {})
+      return work()
+    }
+    const run = this.queue.then(guarded, guarded)
     this.queue = run.catch(() => {})
     return run
   }

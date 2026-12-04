@@ -47,6 +47,10 @@ export class Store {
     return this.kv.set(taskKey(task.id), toJson(task))
   }
 
+  removeTask(taskID: string) {
+    return this.kv.remove(taskKey(taskID))
+  }
+
   async getSettings(projectID: string): Promise<Settings> {
     const parsed = Settings.safeParse((await this.kv.get(settingsKey(projectID))) ?? {})
     if (parsed.success) return parsed.data

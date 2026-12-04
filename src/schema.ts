@@ -54,9 +54,22 @@ export const TaskSession = z.object({
 })
 export type TaskSession = z.infer<typeof TaskSession>
 
+/** The Initializing/Implementing step that failed; Retry resumes from it. */
+export const FailedStep = z.enum(["worktree", "branch", "session"])
+export type FailedStep = z.infer<typeof FailedStep>
+
 export const TaskError = z.object({
+  step: FailedStep.optional(),
   message: z.string(),
   output: z.string().optional(),
+  /** A half-created worktree that Retry must remove first. */
+  leftoverWorktree: z
+    .object({
+      directory: z.string(),
+      /** True when we saw it appear; false when only inferred after a restart (then removed without force). */
+      confirmed: z.boolean(),
+    })
+    .optional(),
   at: z.number(),
 })
 

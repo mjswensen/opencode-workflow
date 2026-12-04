@@ -1,50 +1,8 @@
 import { describe, expect, test } from "bun:test"
-import { Coordinator, CoordinatorError } from "../src/coordinator.js"
-import type { Task } from "../src/schema.js"
-import { type KV, Store } from "../src/store.js"
-
-class MemoryKV implements KV {
-  readonly data = new Map<string, unknown>()
-  async get(key: string) {
-    return structuredClone(this.data.get(key))
-  }
-  async set(key: string, value: unknown) {
-    this.data.set(key, structuredClone(value))
-  }
-  async remove(key: string) {
-    this.data.delete(key)
-  }
-  async scan({ prefix, after, limit = 100 }: { prefix: string; after?: string; limit?: number }) {
-    const keys = [...this.data.keys()].filter((k) => k.startsWith(prefix) && (!after || k > after)).sort()
-    const page = keys.slice(0, limit)
-    return {
-      entries: page.map((key) => ({ key, value: structuredClone(this.data.get(key)) })),
-      next: keys.length > limit ? page.at(-1) : undefined,
-    }
-  }
-}
-
-function setup(kv = new MemoryKV()) {
-  let clock = 1_000
-  const events: { task: Task; previousStatus?: string }[] = []
-  const coordinator = new Coordinator({
-    store: new Store(kv),
-    now: () => clock++,
-    onTaskUpdated: (task, previousStatus) => void events.push({ task, previousStatus }),
-  })
-  return { kv, coordinator, events }
-}
+import { CoordinatorError } from "../src/coordinator.js"
+import { MemoryKV, makeCoordinator as setup, rejection } from "./support.js"
 
 const input = { projectID: "p1", projectDirectory: "/repo", issueID: "ENG-1" }
-
-async function rejection(promise: Promise<unknown>) {
-  try {
-    await promise
-  } catch (error) {
-    return error as CoordinatorError<string, unknown>
-  }
-  throw new Error("expected rejection")
-}
 
 describe("createTask", () => {
   test("creates an initializing task, persists it and emits an update", async () => {
@@ -108,9 +66,29 @@ describe("updateTask", () => {
     expect(events.at(-1)).toEqual({ task: next, previousStatus: "initializing" })
   })
 
+  test("drops keys set to undefined, so the task is encodable and matches storage", async () => {
+    const { coordinator } = setup()
+    const task = await coordinator.createTask(input)
+    await coordinator.updateTask(task.id, (t) => ({ ...t, error: { message: "x", at: 1 } }))
+    const cleared = await coordinator.updateTask(task.id, (t) => ({ ...t, error: undefined }))
+    expect("error" in cleared).toBe(false)
+    expect("error" in coordinator.getTask(task.id)!).toBe(false)
+  })
+
   test("fails for unknown tasks", async () => {
     const { coordinator } = setup()
     expect((await rejection(coordinator.updateTask("nope", (t) => t))).type).toBe("not_found")
+  })
+})
+
+describe("deleteTask", () => {
+  test("removes the record from memory and storage", async () => {
+    const { kv, coordinator } = setup()
+    const task = await coordinator.createTask(input)
+    await coordinator.deleteTask(task.id)
+    expect(coordinator.getTask(task.id)).toBeUndefined()
+    expect(kv.data.has(`task/${task.id}`)).toBe(false)
+    expect((await rejection(coordinator.deleteTask(task.id))).type).toBe("not_found")
   })
 })
 
