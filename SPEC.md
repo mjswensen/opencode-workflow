@@ -18,7 +18,7 @@ Source draft: Notion page "OpenCode workflow plugin". This file is the agreed de
   - Users must set `"experimental": { "location_idle_timeout": false }`. Otherwise the home location, which has no sessions, may unload.
   - On every `setup`, the coordinator picks up from storage. Reloads and restarts are expected.
 - **Storage** (`ctx.storage`, global per plugin ID):
-  - `task/<projectID>/<issueID>`: the task record.
+  - `task/<projectID>/<issueID>/<createdAt>`: the task record. Its task ID is the part after `task/`. The `createdAt` suffix keeps a later task for the same issue separate from an ended one.
   - `settings/<projectID>`: the project's settings.
 - **Core logic:** a pure function `(task, prSnapshot, settings) → { status, subStatus, actions, hooks }`, unit-tested with `bun test`. `gh`, `git`, shell execution and `ctx` sit behind small adapters that tests replace. The GUI is tested by hand.
 - **Shell execution:**
@@ -71,7 +71,7 @@ Initializing → Implementing is one-way. From Implementing on, once a PR exists
    - `create` resolves after OpenCode's project setup script (`commands.start`) finishes. A setup failure removes the worktree and throws.
    - Store the directory that `create` returns.
 2. If the project's branch template is set, run `git switch -c <interpolated template>` in the worktree.
-3. Any failure sets the status to **Failed** and records the error. **Retry** runs the step again.
+3. Any failure sets the status to **Failed** and records the error, including the setup script's stderr. A failed setup script leaves the worktree in place, so **Retry** first force-removes the leftover worktree and then runs the step again.
 4. **Recovery:** if the coordinator restarts while a task is Initializing, it checks `ctx.worktree.list`. If the worktree is there, the task continues; if not, the task is marked Failed ("interrupted").
 
 ### 3. Implementing
@@ -171,9 +171,43 @@ Settings are per project, with no global defaults. Any value left empty or unset
 6. GUI: the titlebar button, the board, card actions, notifications and the settings page.
 7. README covering setup, the required config and the settings.
 
+## Coordinator test results (OpenCode 2.4.4, 2026-12-04)
+
+A throwaway test plugin, not kept in the repo, was loaded from the global config with `location_idle_timeout: false`.
+
+**Plugin loading**
+- At service start the plugin loads in **every** known location, all in one server process (one PID). That includes the home directory, every project, and every existing worktree. The home directory is a project of its own (`canonical: ~`).
+- An RPC call without `location` goes to the home instance.
+
+**RPC over HTTP**
+- Calls are `POST /api/rpc/<id>/<method>` with body `{ "input": … }`, and the response is `{ "output": … }`.
+- To pick a location, add `?location[directory]=…`.
+
+**Worktrees** (the home instance can create them for any project)
+- `ctx.worktree.create({ projectID, name, branch })` took about 50 ms with no setup script. The result was **detached** at `branch`.
+- A name collision returns `<name>-2`.
+- A bad ref fails fast with `Git.WorktreeError` and git's message.
+- When the setup script fails, the error is `AppProcessError { command, exitCode, stderr }`. Only stderr is included, not stdout.
+- **A failed setup leaves the worktree in place**, both on disk and in `git worktree list`. Retry must therefore remove it first with `ctx.worktree.remove({ force: true })`, or a retry gets `<name>-2`.
+- `ctx.worktree.remove({ force: false })`:
+  - On a dirty worktree it fails with `Git.WorktreeError { forceRequired: true }`.
+  - On a clean worktree it succeeds.
+
+**Sessions** (the home instance can create them in another project's worktree)
+- `ctx.session.create({ location: { directory: worktree } })` works.
+- `ctx.session.prompt` ran the agent there.
+- `ctx.session.update({ archived: true })` sets `time.archived`.
+
+**Reloads and the timer**
+- Editing the plugin source hot-reloads it: cleanup runs and then `setup` runs again in every location. Storage values survive. Recovering from storage is required.
+- **The timer survived 75 minutes in the home location**, which had no sessions of its own. It ran from the 21:27:40Z reload to 22:43Z.
+  - The tick count reached 150, exactly one tick every 30 s, with no gaps.
+  - There was no further cleanup or `setup` and no tick errors.
+  - The PID didn't change.
+- This was tested only with `location_idle_timeout: false`. The default 60-minute timeout wasn't tested, so the setting stays a documented requirement.
+
 ## Known risks and open facts
 
 - The full-window overlay isn't a supported dialog size.
-- It's unconfirmed that the home location stays loaded with an active timer. The coordinator test resolves this.
-- A setup-script failure may not include the script's output in the error.
+- A setup-script failure reports only stderr, not stdout.
 - Plugin storage has no atomic operations. The single-writer coordinator is what keeps task state consistent.
