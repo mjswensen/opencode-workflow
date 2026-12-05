@@ -117,8 +117,12 @@ export function SettingsView(props: { ctx: Ctx; store: TaskStore }) {
           <ui.SettingsRow id="workflow-agent" title="Agent" description="The agent for new sessions.">
             {field("agent", "Agent", "build")}
           </ui.SettingsRow>
-          <ui.SettingsRow id="workflow-model" title="Model" description="provider/model for new sessions.">
-            {field("model", "Model", "anthropic/claude-opus-5-5")}
+          <ui.SettingsRow
+            id="workflow-model"
+            title="Model"
+            description="provider/model for new sessions, as listed by `opencode models`. Empty uses your default."
+          >
+            {field("model", "Model", "provider/model")}
           </ui.SettingsRow>
         </ui.SettingsSection>
 
