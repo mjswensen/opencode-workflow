@@ -5,9 +5,12 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./rpc": "./src/rpc.ts"
+    "./rpc": "./src/rpc.ts",
+    "./gui-experimental": "./dist/gui-experimental.cjs"
   },
   "scripts": {
+    "build": "vite build",
+    "dev": "vite build --watch",
     "test": "bun test",
     "typecheck": "tsc"
   },
@@ -17,6 +20,13 @@
   },
   "devDependencies": {
     "@types/bun": "latest",
-    "typescript": "^5"
-  }
+    "solid-js": "1.9.17",
+    "typescript": "^5",
+    "vite": "^7",
+    "vite-plugin-solid": "^2.11.17"
+  },
+  "files": [
+    "src",
+    "dist"
+  ]
 }

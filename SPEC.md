@@ -191,28 +191,45 @@ Settings are per project, with no global defaults. Any value left empty or unset
 
 ## GUI (Desktop, `@opencode/plugin/gui`)
 
-- **Entry point:** a `TitlebarItem` opens the workflow board. It sits in the upper right with horizontal tabs, or in the sidebar footer with vertical tabs.
-- **Board container:** a full-window overlay, rendered as a custom layout inside `ctx.dialogs.open` rather than `ui.Dialog`, whose largest size is 880×680. It's kept in one component so it can fall back to `ui.Dialog size="x-large"` if the host changes.
+The GUI part lives in `src/gui.tsx` and `src/gui/`. It's built with Vite to `dist/gui-experimental.cjs` (`bun run build`).
+
+- **Entry points:**
+  - A `TitlebarItem` ("Workflow", or "Workflow (N need you)") toggles the board. It sits in the upper right with horizontal tabs, or in the sidebar footer with vertical tabs.
+  - Palette commands **Workflow: Open board** and **Workflow: New task**.
+- **Board container:** opened with `ctx.dialogs.open`.
+  - The host supplies the backdrop, Escape handling, click-outside and a full-viewport, centered layer.
+  - The board renders its own container at `100vw − 32px` by `100vh − 32px`, instead of `ui.Dialog`, whose largest size is 880×680.
+  - It's styled with the app's `--v2-*` theme variables.
 - **Board layout:**
-  - One Kanban column per status, plus a collapsed column for Complete, Closed, Failed and Abandoned.
-  - A project filter and a "New task" button at the top.
+  - Columns: Initializing, Implementing, Draft, Refining, Ready to merge, and a collapsible **Done & failed** column for Complete, Closed, Failed and Abandoned.
+  - Header: a project filter, **New task**, Reload and Close.
+- **New task:**
+  - A project picker (`dialogs.select`) defaults to the filtered project or the focused session's project.
+  - An issue ID prompt (`dialogs.prompt`) follows.
+  - Errors appear as toasts.
 - **Cards** show:
   - the issue ID and a project badge
-  - the PR link
-  - the Refining sub-status
-  - warnings and errors
-  - links to the task's sessions
-- **Card actions:**
-  - Open a session: closes the board and runs `ctx.tabs.open({ server: "sidecar", id }, { focus: true })`.
-  - Retry, when the task has Failed
+  - a sub-status chip (Refining) or an end-state chip
+  - the PR link (opened externally) and the branch
+  - the feedback list
+  - the failure (expandable, with output)
+  - any polling error and the last 3 warnings
+  - session buttons, which open the session's tab and close the board
+- **Card actions** (in a menu):
+  - Check now
+  - Retry (when the task has Failed)
   - Start feedback session
-  - Re-run hook
-  - Abandon
-- **Notifications:**
-  - The coordinator sends an RPC event on every status change, and the GUI shows a toast.
-  - Responding to feedback, Ready to merge and Failed also trigger `ctx.attention.notify`.
-- **Reconnects:** events are only delivered live, so the GUI fetches the full task list when it opens and when it reconnects.
-- **Settings:** a `SettingsPage` with a project picker, editing `settings/<projectID>`.
+  - Re-run the current hook
+  - Abandon… (with a destructive confirmation)
+  - Remove from board (ended tasks only)
+- **Window task store:** each window keeps a copy of every task.
+  - It loads the full list (after `ensureRunning`) whenever the app's server connects or reconnects, then follows `taskUpdated` and `taskRemoved`.
+  - It shows a toast on every status change.
+  - It calls `ctx.attention.notify` on entering Responding to feedback, Ready to merge or Failed. The notification ID is unique per change, so only one window notifies.
+- **Settings:** a `SettingsPage` named "Workflow".
+  - It has a project picker, defaulting to the focused session's project, and a Save action.
+  - Its sections are Sessions (prompts, agent, model), Worktree (branch name, base ref, issue ID pattern), Polling, and Hooks (timeout plus one script per status and sub-status).
+  - Empty fields are saved as unset.
 
 ## Build order
 
