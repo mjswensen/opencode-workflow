@@ -100,8 +100,18 @@ Initializing → Implementing is one-way. From Implementing on, once a PR exists
   - Read the current branch with `git branch --show-current`. If HEAD is detached, report "no branch yet".
   - Find the PR whose head is that branch with `gh pr list --head <branch>`.
   - Fetch the PR's state with `gh pr view --json` and GraphQL.
-- **CI is settled** when no check in `statusCheckRollup` is queued, pending or in progress. This applies to all checks, not just required ones.
-- **A check fails** when it completes with a failure, timeout, cancelled or action-required result. Skipped and neutral results count as passing.
+- **One GraphQL call per poll:** `gh api graphql` fetches up to 5 PRs whose head is the branch. `gh repo view` resolves the repository once per worktree, and the result is cached.
+- **Choosing the PR:** an open PR wins. Otherwise the most recently updated merged or closed PR **created after the task** is used. A reused branch name therefore can't instantly complete a new task.
+- **CI is settled** when no check, required or not, is queued, pending or in progress.
+  - Pending and failing are decided from `checkRunCountsByState` and `statusContextCountsByState`. These totals cover every check, even beyond the first 100.
+  - Check names, used only for feedback text, come from the first 100 checks.
+- **A check fails** when it completes with a failure, timeout, cancelled, action-required or startup-failure result. A status context fails with a failure or error state. Skipped, neutral and stale results count as passing.
+- **Changes requested** also counts as feedback, even when it comes with no unresolved threads. Without this, such a PR would sit in Awaiting review.
+- **Writes:** a poll only writes the task when something changed: status, sub-status, branch, PR, feedback or a polling error.
+  - If a poll fails, the error is recorded in `pollError` and the status stays the same. The next successful poll clears it.
+  - If the task left a polled status (for example, it was abandoned) while GitHub was answering, the result is discarded.
+- **Refresh:** `refreshTask` polls a task immediately, ignoring its interval.
+- **Known limit:** only the first 100 review threads are counted.
 - **Approval:**
   - If `reviewDecision` is set, use it. It follows branch protection.
   - If it's empty, the PR counts as approved when it has at least one approval and no outstanding change requests.
@@ -136,6 +146,7 @@ Abandon asks for confirmation.
 - `getTask`
 - `createTask`, which starts Initializing in the background
 - `retryTask`
+- `refreshTask`
 - `deleteTask`, which removes only the record and leaves the worktree and sessions alone
 - `getSettings`
 - `saveSettings`

@@ -2,6 +2,8 @@ import { homedir } from "node:os"
 import { Plugin } from "@opencode/plugin"
 import { Coordinator, CoordinatorError } from "./coordinator.js"
 import { Engine } from "./engine.js"
+import { makeGitHub } from "./github.js"
+import { Poller } from "./poller.js"
 import { makePorts } from "./ports.js"
 import { Workflow } from "./rpc.js"
 import type { Status, Task } from "./schema.js"
@@ -48,6 +50,7 @@ export default Plugin.define({
     })
     await coordinator.load()
     const engine = new Engine(coordinator, makePorts(ctx), log)
+    const poller = new Poller(coordinator, makeGitHub(), { log })
 
     const registration = await ctx.rpc.register(Workflow, {
       ensureRunning: async () => ({
@@ -73,6 +76,11 @@ export default Plugin.define({
         ),
       retryTask: ({ taskID }, context) =>
         declared(async () => ({ task: await engine.retry(taskID) }), ["not_found", "invalid_state"] as const, context.error),
+      refreshTask: async ({ taskID }, context) => {
+        if (!coordinator.getTask(taskID)) return context.error("not_found", `Unknown task ${taskID}`, { taskID })
+        await poller.pollNow(taskID)
+        return { task: coordinator.getTask(taskID)! }
+      },
       deleteTask: ({ taskID }, context) =>
         declared(
           async () => {
@@ -100,8 +108,10 @@ export default Plugin.define({
     }
 
     await engine.recover()
+    poller.start()
     log(`coordinator ready in ${ctx.location.directory} with ${coordinator.listTasks().length} task(s)`)
     return () => {
+      poller.stop()
       coordinator.dispose()
       log("coordinator stopped")
     }

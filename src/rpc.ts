@@ -41,6 +41,12 @@ export const Workflow = Rpc.define({
       output: z.object({ task: Task }),
       errors: { not_found: TaskRef, invalid_state: z.object({ status: z.string() }) },
     },
+    /** Polls the task's PR immediately instead of waiting for its interval. */
+    refreshTask: {
+      input: TaskRef,
+      output: z.object({ task: Task }),
+      errors: { not_found: TaskRef },
+    },
     /** Removes a task record only. Its worktree and sessions are left alone. */
     deleteTask: {
       input: TaskRef,

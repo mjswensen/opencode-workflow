@@ -90,6 +90,10 @@ export const Task = z.object({
   worktreeDirectory: z.string().optional(),
   branch: z.string().optional(),
   pr: Pr.optional(),
+  /** Why the PR needs work, while in Responding to feedback. */
+  feedback: z.array(z.string()).optional(),
+  /** The last polling error; cleared by the next successful poll. */
+  pollError: z.string().optional(),
   sessions: z.array(TaskSession),
   lastFeedbackSha: z.string().optional(),
   /** Head SHA each status hook last ran on, keyed by status. */

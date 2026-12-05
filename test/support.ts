@@ -1,4 +1,5 @@
 import { Coordinator } from "../src/coordinator.js"
+import type { PrSnapshot } from "../src/evaluate.js"
 import type { Task } from "../src/schema.js"
 import { type KV, Store } from "../src/store.js"
 
@@ -41,4 +42,23 @@ export async function rejection(promise: Promise<unknown>) {
     return error as Error & { type: string; data: unknown }
   }
   throw new Error("expected rejection")
+}
+
+export function pr(overrides: Partial<PrSnapshot> = {}): PrSnapshot {
+  return {
+    number: 7,
+    url: "https://github.com/o/r/pull/7",
+    state: "OPEN",
+    isDraft: false,
+    headSha: "abc",
+    createdAt: 2_000,
+    mergeable: "MERGEABLE",
+    reviewDecision: null,
+    reviewStates: [],
+    unresolvedThreads: 0,
+    pendingChecks: 0,
+    failingChecks: 0,
+    checks: [],
+    ...overrides,
+  }
 }

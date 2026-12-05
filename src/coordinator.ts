@@ -78,13 +78,14 @@ export class Coordinator {
     })
   }
 
-  /** Applies `change` to the latest copy of a task and persists it. */
+  /** Applies `change` to the latest copy of a task and persists it. A change that alters nothing is skipped. */
   updateTask(taskID: string, change: (task: Task) => Task) {
     return this.exclusive(async () => {
       const current = this.tasks.get(taskID)
       if (!current) throw new CoordinatorError("not_found", `Unknown task ${taskID}`, { taskID })
-      const next = { ...change(structuredClone(current)), id: current.id, updatedAt: this.now() }
-      return this.persist(next, current.status)
+      const changed = { ...change(structuredClone(current)), id: current.id, updatedAt: current.updatedAt }
+      if (JSON.stringify(changed) === JSON.stringify(current)) return current
+      return this.persist({ ...changed, updatedAt: this.now() }, current.status)
     })
   }
 
