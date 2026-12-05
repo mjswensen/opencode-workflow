@@ -1,6 +1,6 @@
 import { Rpc } from "@opencode/plugin/rpc"
 import { z } from "zod"
-import { Settings, Task } from "./schema.js"
+import { HookKey, Settings, Task } from "./schema.js"
 
 const Empty = z.object({})
 const TaskRef = z.object({ taskID: z.string() })
@@ -38,6 +38,24 @@ export const Workflow = Rpc.define({
     /** Resumes a Failed task from the step that failed. */
     retryTask: {
       input: TaskRef,
+      output: z.object({ task: Task }),
+      errors: { not_found: TaskRef, invalid_state: z.object({ status: z.string() }) },
+    },
+    /** Ends the task: archives its sessions, runs the abandoned hook and removes the worktree. */
+    abandonTask: {
+      input: TaskRef,
+      output: z.object({ task: Task }),
+      errors: { not_found: TaskRef, invalid_state: z.object({ status: z.string() }) },
+    },
+    /** Starts a feedback session now, even without a new push. */
+    startFeedbackSession: {
+      input: TaskRef,
+      output: z.object({ task: Task }),
+      errors: { not_found: TaskRef, invalid_state: z.object({ status: z.string() }) },
+    },
+    /** Runs a hook again; defaults to the task's current sub-status or status. */
+    rerunHook: {
+      input: z.object({ taskID: z.string(), hook: HookKey.optional() }),
       output: z.object({ task: Task }),
       errors: { not_found: TaskRef, invalid_state: z.object({ status: z.string() }) },
     },

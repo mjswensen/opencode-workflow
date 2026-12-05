@@ -1,4 +1,4 @@
-import { DEFAULT_ISSUE_ID_PATTERN, ENDED_STATUSES, Settings, type Status, type Task } from "./schema.js"
+import { DEFAULT_ISSUE_ID_PATTERN, ENDED_STATUSES, Settings, type Task } from "./schema.js"
 import type { Store } from "./store.js"
 
 export class CoordinatorError<T extends string, D> extends Error {
@@ -14,8 +14,8 @@ export class CoordinatorError<T extends string, D> extends Error {
 export interface CoordinatorDeps {
   store: Store
   now?: () => number
-  /** Called after every persisted task change. */
-  onTaskUpdated?: (task: Task, previousStatus: Status | undefined) => void | Promise<void>
+  /** Called after every persisted task change, with the task as it was before (undefined when created). */
+  onTaskUpdated?: (task: Task, previous: Task | undefined) => void | Promise<void>
   onTaskRemoved?: (taskID: string) => void | Promise<void>
 }
 
@@ -85,7 +85,7 @@ export class Coordinator {
       if (!current) throw new CoordinatorError("not_found", `Unknown task ${taskID}`, { taskID })
       const changed = { ...change(structuredClone(current)), id: current.id, updatedAt: current.updatedAt }
       if (JSON.stringify(changed) === JSON.stringify(current)) return current
-      return this.persist({ ...changed, updatedAt: this.now() }, current.status)
+      return this.persist({ ...changed, updatedAt: this.now() }, current)
     })
   }
 
@@ -123,13 +123,13 @@ export class Coordinator {
     })
   }
 
-  private async persist(input: Task, previousStatus: Status | undefined) {
+  private async persist(input: Task, previous: Task | undefined) {
     // Drop keys set to `undefined` (e.g. a cleared error): the RPC layer can't encode them,
     // and this keeps the in-memory copy identical to what storage returns after a restart.
     const task = JSON.parse(JSON.stringify(input)) as Task
     await this.deps.store.saveTask(task)
     this.tasks.set(task.id, task)
-    await this.deps.onTaskUpdated?.(task, previousStatus)
+    await this.deps.onTaskUpdated?.(task, previous)
     return task
   }
 

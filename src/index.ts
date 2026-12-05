@@ -2,11 +2,12 @@ import { homedir } from "node:os"
 import { Plugin } from "@opencode/plugin"
 import { Coordinator, CoordinatorError } from "./coordinator.js"
 import { Engine } from "./engine.js"
+import { Lifecycle } from "./lifecycle.js"
 import { makeGitHub } from "./github.js"
 import { Poller } from "./poller.js"
 import { makePorts } from "./ports.js"
 import { Workflow } from "./rpc.js"
-import type { Status, Task } from "./schema.js"
+import type { Task } from "./schema.js"
 import { Store } from "./store.js"
 
 export const PLUGIN_ID = "opencode-workflow"
@@ -41,15 +42,17 @@ export default Plugin.define({
 
     const startedAt = Date.now()
     // Assigned once the RPC is registered; tasks can't change before then.
-    let emitTaskUpdated: (task: Task, previousStatus: Status | undefined) => Promise<void> = async () => {}
+    let emitTaskUpdated: (task: Task, previous: Task | undefined) => Promise<void> = async () => {}
     let emitTaskRemoved: (taskID: string) => Promise<void> = async () => {}
     const coordinator = new Coordinator({
       store: new Store(ctx.storage, log),
-      onTaskUpdated: (task, previousStatus) => emitTaskUpdated(task, previousStatus),
+      onTaskUpdated: (task, previous) => emitTaskUpdated(task, previous),
       onTaskRemoved: (taskID) => emitTaskRemoved(taskID),
     })
     await coordinator.load()
-    const engine = new Engine(coordinator, makePorts(ctx), log)
+    const ports = makePorts(ctx)
+    const engine = new Engine(coordinator, ports, log)
+    const lifecycle = new Lifecycle(coordinator, ports, { log, isInitializing: (id) => engine.isRunning(id) })
     const poller = new Poller(coordinator, makeGitHub(), { log })
 
     const registration = await ctx.rpc.register(Workflow, {
@@ -76,6 +79,20 @@ export default Plugin.define({
         ),
       retryTask: ({ taskID }, context) =>
         declared(async () => ({ task: await engine.retry(taskID) }), ["not_found", "invalid_state"] as const, context.error),
+      abandonTask: ({ taskID }, context) =>
+        declared(async () => ({ task: await lifecycle.abandon(taskID) }), ["not_found", "invalid_state"] as const, context.error),
+      startFeedbackSession: ({ taskID }, context) =>
+        declared(
+          async () => ({ task: await lifecycle.startFeedbackSession(taskID) }),
+          ["not_found", "invalid_state"] as const,
+          context.error,
+        ),
+      rerunHook: ({ taskID, hook }, context) =>
+        declared(
+          async () => ({ task: await lifecycle.rerunHook(taskID, hook) }),
+          ["not_found", "invalid_state"] as const,
+          context.error,
+        ),
       refreshTask: async ({ taskID }, context) => {
         if (!coordinator.getTask(taskID)) return context.error("not_found", `Unknown task ${taskID}`, { taskID })
         await poller.pollNow(taskID)
@@ -99,8 +116,9 @@ export default Plugin.define({
         ),
     })
 
-    emitTaskUpdated = async (task, previousStatus) => {
-      await registration.events.emit("taskUpdated", { task, ...(previousStatus ? { previousStatus } : {}) })
+    emitTaskUpdated = async (task, previous) => {
+      lifecycle.notify(task, previous)
+      await registration.events.emit("taskUpdated", { task, ...(previous ? { previousStatus: previous.status } : {}) })
     }
 
     emitTaskRemoved = async (taskID) => {
@@ -108,6 +126,7 @@ export default Plugin.define({
     }
 
     await engine.recover()
+    lifecycle.resume()
     poller.start()
     log(`coordinator ready in ${ctx.location.directory} with ${coordinator.listTasks().length} task(s)`)
     return () => {

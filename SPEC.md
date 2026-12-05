@@ -119,22 +119,33 @@ Initializing → Implementing is one-way. From Implementing on, once a PR exists
 - **Mergeability:** if `mergeable` is `UNKNOWN`, the plugin checks again on the next poll and doesn't count it as a conflict.
 
 ### 5. Feedback sessions
-- **When:** on entering Responding to feedback, create **at most one feedback session per PR head SHA**.
+- **When:** whenever a task is in Responding to feedback and its PR head SHA differs from `lastFeedbackSha`. This creates **at most one feedback session per PR head SHA**.
   - Title: `<issueID> · Feedback`
   - Metadata: `kind: "feedback"`
-  - Prompt: the interpolated feedback prompt, sent immediately. An empty prompt means the session is created and nothing is sent.
-- **Manual start:** the card's **Start feedback session** action creates one regardless of the SHA, for review comments that arrive with no new push.
+  - Prompt: the interpolated feedback prompt, sent immediately. `{{feedback}}` is a bulleted list of the reasons. An empty prompt means the session is created and nothing is sent.
+- **Failures:** if the session can't be created, the card gets a warning. The SHA is still recorded, so a broken setup doesn't retry on every poll.
+- **Manual start:** the card's **Start feedback session** action (`startFeedbackSession`) creates one regardless of the SHA, for review comments that arrive with no new push. It needs a PR and a task that hasn't ended.
 
 ### 6. Hooks
-- Each status can have an optional **on-enter script** per project. Empty means skip.
-- **Environment:** every script gets `ISSUE_ID`, `PR_NUMBER`, `PR_URL` and `BRANCH`, and runs in the worktree directory.
-- **Awaiting review:** this hook runs **once per head SHA**, for example to add a "ready for review" label. That way it runs again after a new push goes through CI and returns to Awaiting review.
-- **Failures:** a failing hook adds a warning to the card and doesn't change the status. **Re-run hook** runs it again.
+- **Keys:** every status and every Refining sub-status (`awaiting_ci`, `responding_to_feedback`, `awaiting_review`) can have an optional **on-enter script** per project. Empty means skip.
+- **When:** a hook runs when the task enters its key. Entering a Refining sub-status from another status runs both the `refining` hook and the sub-status hook.
+- **Once per SHA:** once a PR exists, each hook runs **at most once per head SHA**, recorded in `hookShas`. For example, the Awaiting review hook (such as adding a "ready for review" label) runs again only after a new push goes through CI and comes back. Hooks for statuses before a PR exists run on every entry.
+- **Environment:** every script gets `ISSUE_ID`, `PR_NUMBER`, `PR_URL`, `BRANCH`, `TASK_STATUS`, `TASK_HOOK`, `WORKTREE_DIR` and `PROJECT_DIR`.
+  - It runs in the worktree, or in the project directory when there's no worktree.
+  - It uses the login shell, with the project's script timeout (default 600 s).
+- **Failures:** a failing hook adds a warning to the card and doesn't change the status. The warning includes the exit code and the last lines of stderr. **Re-run hook** (`rerunHook`) runs a hook again regardless of the SHA. By default it runs the hook for the task's current sub-status or status.
+- **Reactions:** hooks, feedback sessions and cleanup run in a `Lifecycle` component.
+  - It reacts to each saved task change, outside the coordinator's write queue, one reaction at a time per task.
+  - A change persisted just before a restart can lose its hook; cleanup and feedback sessions are resumed, because they're derived from the task's state.
 
 ### 7. Cleanup (Complete, Closed, Abandon)
-1. Archive every unarchived session in the worktree directory with `ctx.session.update({ sessionID, archived: true })`. This includes sessions the user started there by hand.
-2. Run the status's on-enter hook. This also serves as the teardown script.
-3. Call `ctx.worktree.remove` without force. If the worktree is dirty, it's kept and the card shows a warning.
+1. **Archive** the task's sessions, plus every unarchived session in the worktree directory, with `ctx.session.update({ sessionID, archived: true })`. This includes sessions the user started there by hand.
+2. **Run** the status's on-enter hook (`complete`, `closed` or `abandoned`). This also serves as the teardown script, and the worktree still exists while it runs.
+3. **Remove** the worktree, and any recorded leftover worktree, without force. If it's dirty, it's kept and the card shows a warning.
+
+Each step's progress is recorded in `task.cleanup`, so a restart resumes from the next step.
+
+**Abandon** (`abandonTask`) works from any status that hasn't ended. It's refused while Initializing is still running.
 
 Abandon asks for confirmation.
 
@@ -146,6 +157,9 @@ Abandon asks for confirmation.
 - `getTask`
 - `createTask`, which starts Initializing in the background
 - `retryTask`
+- `abandonTask`
+- `startFeedbackSession`
+- `rerunHook`
 - `refreshTask`
 - `deleteTask`, which removes only the record and leaves the worktree and sessions alone
 - `getSettings`

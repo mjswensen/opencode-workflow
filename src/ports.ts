@@ -2,7 +2,7 @@ import { existsSync } from "node:fs"
 import type { Plugin } from "@opencode/plugin"
 
 type Context = Plugin.Context
-import { type Exec, execLoginShell } from "./exec.js"
+import { type Exec, type ExecOptions, type ExecResult, execLoginShell } from "./exec.js"
 import type { Settings } from "./schema.js"
 
 /** Everything the engine does to the outside world, so tests can substitute fakes. */
@@ -22,6 +22,11 @@ export interface Ports {
     model?: Settings["model"]
   }): Promise<{ id: string }>
   prompt(sessionID: string, text: string): Promise<void>
+  /** IDs of unarchived sessions whose location is `directory`. */
+  listOpenSessions(directory: string): Promise<string[]>
+  archiveSession(sessionID: string): Promise<void>
+  /** Runs a user hook script through the login shell. */
+  runScript(options: ExecOptions): Promise<ExecResult>
 }
 
 /** A failure with captured process output, for display on the Failed card. */
@@ -103,5 +108,28 @@ export function makePorts(ctx: Context, exec: Exec = execLoginShell): Ports {
         throw fromOpenCode(error)
       }
     },
+    async listOpenSessions(directory) {
+      const ids: string[] = []
+      try {
+        let page = await ctx.session.list({ directory, archived: false, limit: 100 })
+        for (;;) {
+          ids.push(...page.data.filter((s) => s.location?.directory === directory && !s.time.archived).map((s) => s.id))
+          const next = page.cursor.next
+          if (!next) break
+          page = await ctx.session.list({ cursor: next, limit: 100 } as never)
+        }
+      } catch (error) {
+        throw fromOpenCode(error)
+      }
+      return ids
+    },
+    async archiveSession(sessionID) {
+      try {
+        await ctx.session.update({ sessionID, archived: true })
+      } catch (error) {
+        throw fromOpenCode(error)
+      }
+    },
+    runScript: (options) => exec(options),
   }
 }

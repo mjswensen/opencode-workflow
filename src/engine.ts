@@ -42,6 +42,10 @@ export class Engine {
     return run
   }
 
+  isRunning(taskID: string) {
+    return this.running.has(taskID)
+  }
+
   /** Resolves once every in-flight run has finished. */
   async idle() {
     while (this.running.size) await Promise.all(this.running.values())

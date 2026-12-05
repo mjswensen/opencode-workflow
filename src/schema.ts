@@ -21,6 +21,10 @@ export const ENDED_STATUSES: readonly Status[] = ["complete", "closed", "abandon
 export const SubStatus = z.enum(["awaiting_ci", "responding_to_feedback", "awaiting_review"])
 export type SubStatus = z.infer<typeof SubStatus>
 
+/** A status or Refining sub-status that can have an on-enter hook script. */
+export const HookKey = z.enum([...STATUSES, "awaiting_ci", "responding_to_feedback", "awaiting_review"])
+export type HookKey = z.infer<typeof HookKey>
+
 export const DEFAULT_ISSUE_ID_PATTERN = "^[A-Za-z0-9._-]+$"
 
 const optionalText = z.string().optional()
@@ -33,8 +37,8 @@ export const Settings = z.object({
   feedbackPrompt: optionalText,
   branchTemplate: optionalText,
   baseRef: optionalText,
-  /** On-enter script for each status. */
-  hooks: z.partialRecord(Status, z.string()).optional(),
+  /** On-enter script for each status and Refining sub-status. */
+  hooks: z.partialRecord(HookKey, z.string()).optional(),
   agent: optionalText,
   model: ModelRef.optional(),
   pollIntervalSeconds: z.number().int().min(10).optional(),
@@ -96,8 +100,16 @@ export const Task = z.object({
   pollError: z.string().optional(),
   sessions: z.array(TaskSession),
   lastFeedbackSha: z.string().optional(),
-  /** Head SHA each status hook last ran on, keyed by status. */
-  hookShas: z.partialRecord(Status, z.string()).optional(),
+  /** Head SHA each hook last ran on; a hook runs at most once per PR head SHA. */
+  hookShas: z.partialRecord(HookKey, z.string()).optional(),
+  /** Progress of the Complete/Closed/Abandoned cleanup, so a restart resumes it. */
+  cleanup: z
+    .object({
+      archived: z.boolean().optional(),
+      hookRun: z.boolean().optional(),
+      worktree: z.enum(["removed", "kept", "none"]).optional(),
+    })
+    .optional(),
   warnings: z.array(z.string()),
   error: TaskError.optional(),
   createdAt: z.number(),

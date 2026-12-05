@@ -1,64 +1,11 @@
 import { describe, expect, test } from "bun:test"
 import { Engine } from "../src/engine.js"
-import { PortError, type Ports } from "../src/ports.js"
+import { PortError } from "../src/ports.js"
 import type { Settings } from "../src/schema.js"
 import { interpolate } from "../src/template.js"
-import { makeCoordinator, rejection } from "./support.js"
+import { FakePorts, makeCoordinator, rejection } from "./support.js"
 
 const PROJECT = { projectID: "p1", projectDirectory: "/repo" }
-const ROOT = "/wt"
-
-/** In-memory fake of git worktrees and OpenCode sessions. Set the `fail*` fields to inject failures. */
-class FakePorts implements Ports {
-  worktrees = new Set<string>(["/repo"])
-  branches = new Map<string, string>()
-  sessions: { id: string; directory: string; title: string; metadata: Record<string, string>; agent?: string }[] = []
-  prompts: { sessionID: string; text: string }[] = []
-  calls: string[] = []
-  failCreate?: { error: PortError; leaveBehind?: boolean }
-  failBranch?: PortError
-  failSession?: PortError
-  failPrompt?: PortError
-  failRemove?: PortError
-
-  async createWorktree({ name, baseRef }: { name: string; baseRef?: string }) {
-    this.calls.push(`create ${name}${baseRef ? ` from ${baseRef}` : ""}`)
-    let directory = `${ROOT}/${name}`
-    for (let n = 2; this.worktrees.has(directory); n++) directory = `${ROOT}/${name}-${n}`
-    if (this.failCreate) {
-      if (this.failCreate.leaveBehind) this.worktrees.add(directory)
-      throw this.failCreate.error
-    }
-    this.worktrees.add(directory)
-    return { directory }
-  }
-  async removeWorktree({ directory, force }: { directory: string; force: boolean }) {
-    this.calls.push(`remove ${directory}${force ? " --force" : ""}`)
-    if (this.failRemove) throw this.failRemove
-    this.worktrees.delete(directory)
-  }
-  async listGitWorktrees() {
-    return [...this.worktrees]
-  }
-  async createBranch(directory: string, branch: string) {
-    this.calls.push(`branch ${branch}`)
-    if (this.failBranch) throw this.failBranch
-    this.branches.set(directory, branch)
-  }
-  directoryExists(directory: string) {
-    return this.worktrees.has(directory)
-  }
-  async createSession(input: { directory: string; title: string; metadata: Record<string, string>; agent?: string }) {
-    if (this.failSession) throw this.failSession
-    const session = { id: `ses_${this.sessions.length + 1}`, ...input }
-    this.sessions.push(session)
-    return { id: session.id }
-  }
-  async prompt(sessionID: string, text: string) {
-    if (this.failPrompt) throw this.failPrompt
-    this.prompts.push({ sessionID, text })
-  }
-}
 
 async function setup(settings: Settings = {}, kv?: Parameters<typeof makeCoordinator>[0]) {
   const harness = makeCoordinator(kv)
