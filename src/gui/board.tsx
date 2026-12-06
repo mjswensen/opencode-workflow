@@ -1,7 +1,7 @@
 import type { Plugin } from "@opencode/plugin/gui"
 import { createMemo, createResource, createSignal, For, Show } from "solid-js"
 import type { Task } from "../schema.js"
-import { COLUMNS, errorMessage, HOOK_LABELS, projectName, SUB_STATUS_LABELS, STATUS_LABELS } from "./labels.js"
+import { attentionOf, COLUMNS, errorMessage, HOOK_LABELS, projectName, SUB_STATUS_LABELS, STATUS_LABELS } from "./labels.js"
 import type { TaskStore } from "./tasks.js"
 
 type Ctx = Parameters<Plugin.Setup>[0]
@@ -207,7 +207,7 @@ function Card(props: { ctx: Ctx; store: TaskStore; task: Task; project: string; 
   }
 
   return (
-    <article class="ocwf-card" classList={{ "ocwf-card-failed": task().status === "failed" }}>
+    <article class="ocwf-card" data-attention={attentionOf(task())}>
       <div class="ocwf-card-head">
         <strong class="ocwf-issue">{task().issueID}</strong>
         <span class="ocwf-badge">{props.project}</span>

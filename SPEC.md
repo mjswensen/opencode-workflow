@@ -215,6 +215,7 @@ The GUI part lives in `src/gui.tsx` and `src/gui/`. It's built with Vite to `dis
   - the failure (expandable, with output)
   - any polling error and the last 3 warnings
   - session buttons, which open the session's tab and close the board
+- **Cards waiting on the user** get a colored border and tint from the `--v2-state-*` variables: Draft (info), Responding to feedback (warning), Ready to merge (success) and Failed (danger). `attentionOf` in `labels.ts` defines this set, and the notifications below use the same function.
 - **Card actions** (in a menu):
   - Check now
   - Retry (when the task has Failed)
@@ -225,7 +226,7 @@ The GUI part lives in `src/gui.tsx` and `src/gui/`. It's built with Vite to `dis
 - **Window task store:** each window keeps a copy of every task.
   - It loads the full list (after `ensureRunning`) whenever the app's server connects or reconnects, then follows `taskUpdated` and `taskRemoved`.
   - It shows a toast on every status change.
-  - It calls `ctx.attention.notify` on entering Responding to feedback, Ready to merge or Failed. The notification ID is unique per change, so only one window notifies.
+  - It calls `ctx.attention.notify` on entering Draft, Responding to feedback, Ready to merge or Failed. The notification ID is unique per change, so only one window notifies.
 - **Settings:** a `SettingsPage` named "Workflow".
   - It has a project picker, defaulting to the focused session's project, and a Save action.
   - Its sections are Sessions (prompts, agent, model), Worktree (branch name, base ref, issue ID pattern), Polling, and Hooks (timeout plus one script per status and sub-status).

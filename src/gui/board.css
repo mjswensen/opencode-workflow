@@ -111,8 +111,26 @@
   gap: 6px;
   font-size: 12px;
 }
-.ocwf-card-failed {
-  border-color: var(--v2-state-fg-danger);
+/* Cards waiting on the user: a colored border and a soft tint, one color per reason. */
+.ocwf-card[data-attention] {
+  background: var(--ocwf-attention-bg);
+  border-color: var(--ocwf-attention-border);
+}
+.ocwf-card[data-attention="failed"] {
+  --ocwf-attention-bg: var(--v2-state-bg-danger);
+  --ocwf-attention-border: var(--v2-state-border-danger);
+}
+.ocwf-card[data-attention="review_draft"] {
+  --ocwf-attention-bg: var(--v2-state-bg-info);
+  --ocwf-attention-border: var(--v2-state-border-info);
+}
+.ocwf-card[data-attention="feedback"] {
+  --ocwf-attention-bg: var(--v2-state-bg-warning);
+  --ocwf-attention-border: var(--v2-state-border-warning);
+}
+.ocwf-card[data-attention="merge"] {
+  --ocwf-attention-bg: var(--v2-state-bg-success);
+  --ocwf-attention-border: var(--v2-state-border-success);
 }
 .ocwf-card-head {
   display: flex;
@@ -138,7 +156,9 @@
   align-self: flex-start;
   color: var(--v2-text-text-base);
 }
-.ocwf-chip[data-sub="responding_to_feedback"],
+.ocwf-chip[data-sub="responding_to_feedback"] {
+  color: var(--v2-state-fg-warning);
+}
 .ocwf-chip[data-status="failed"] {
   color: var(--v2-state-fg-danger);
 }

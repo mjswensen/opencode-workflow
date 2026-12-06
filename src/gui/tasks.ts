@@ -4,13 +4,9 @@ import { createSignal, onCleanup } from "solid-js"
 import { createStore, produce, reconcile } from "solid-js/store"
 import { Workflow } from "../rpc.js"
 import type { Task } from "../schema.js"
-import { STATUS_LABELS, errorMessage, statusLabel } from "./labels.js"
+import { STATUS_LABELS, attentionOf, errorMessage, statusLabel } from "./labels.js"
 
 type Ctx = Parameters<Plugin.Setup>[0]
-
-/** Statuses (or sub-statuses) that need the user, so they also raise a system notification. */
-const ATTENTION = (task: Task) =>
-  task.status === "failed" || task.status === "ready_to_merge" || task.subStatus === "responding_to_feedback"
 
 /**
  * The window's copy of every task. Loads the full list whenever the server (re)connects, then follows
@@ -36,7 +32,7 @@ export function createTaskStore(ctx: Ctx) {
         description: task.status === "failed" ? task.error?.message : undefined,
       })
     }
-    if ((statusChanged || subStatusChanged) && ATTENTION(task)) {
+    if ((statusChanged || subStatusChanged) && attentionOf(task)) {
       void ctx.attention.notify({
         title: `${task.issueID}: ${statusLabel(task)}`,
         message: task.feedback?.join("; ") ?? task.error?.message,

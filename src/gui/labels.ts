@@ -23,6 +23,17 @@ export const HOOK_LABELS: Record<HookKey, string> = { ...STATUS_LABELS, ...SUB_S
 export const statusLabel = (task: Pick<Task, "status" | "subStatus">) =>
   task.subStatus ? `${STATUS_LABELS[task.status]} › ${SUB_STATUS_LABELS[task.subStatus]}` : STATUS_LABELS[task.status]
 
+/** Why a task is waiting on the user, if it is. Colors the card and raises a system notification. */
+export type Attention = "failed" | "review_draft" | "feedback" | "merge"
+
+export const attentionOf = (task: Pick<Task, "status" | "subStatus">): Attention | undefined => {
+  if (task.status === "failed") return "failed"
+  if (task.status === "draft") return "review_draft"
+  if (task.status === "ready_to_merge") return "merge"
+  if (task.status === "refining" && task.subStatus === "responding_to_feedback") return "feedback"
+  return undefined
+}
+
 /** Board columns, left to right. The last one collects every task that is finished or needs restarting. */
 export const COLUMNS: { id: string; title: string; statuses: Status[]; collapsible?: boolean }[] = [
   { id: "initializing", title: "Initializing", statuses: ["initializing"] },
