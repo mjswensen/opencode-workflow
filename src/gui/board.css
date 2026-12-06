@@ -1,7 +1,8 @@
 .ocwf-board {
   pointer-events: auto;
+  /* 48px top gap keeps the board clear of the macOS traffic lights; the host exposes no titlebar inset. */
   width: calc(100vw - 32px);
-  height: calc(100vh - 32px);
+  height: calc(100vh - 96px);
   display: flex;
   flex-direction: column;
   background: var(--v2-background-bg-layer-01);
