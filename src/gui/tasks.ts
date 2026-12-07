@@ -21,7 +21,12 @@ export function createTaskStore(ctx: Ctx) {
 
   const apply = (task: Task) => {
     const previous = tasks[task.id]
+    const known = new Set(previous?.sessions.map((s) => s.id))
+    const started = task.sessions.filter((s) => !known.has(s.id))
     setTasks(task.id, reconcile(task))
+    // Sessions the coordinator just started open as background tabs, so they can be followed without the board.
+    // Only live events get here (load() doesn't), so reconnecting doesn't reopen tabs that were closed on purpose.
+    for (const session of started) ctx.tabs.open({ server: "sidecar", id: session.id })
     if (!previous) return
     const statusChanged = previous.status !== task.status
     const subStatusChanged = previous.subStatus !== task.subStatus
