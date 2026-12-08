@@ -5,34 +5,46 @@ import { HookKey } from "../schema.js"
 import { listProjects } from "./board.js"
 import { errorMessage, HOOK_LABELS } from "./labels.js"
 import { type Form, fromForm, toForm } from "./settings-form.js"
+import { defaultServer } from "./servers.js"
 import type { TaskStore } from "./tasks.js"
 
 type Ctx = Parameters<Plugin.Setup>[0]
 
 export function SettingsView(props: { ctx: Ctx; store: TaskStore }) {
   const ui = props.ctx.ui
-  const [projects] = createResource(() => listProjects(props.ctx).catch(() => []))
+  const store = props.store
+  // Each machine's coordinator keeps the settings of the projects on that machine.
+  const [chosenServer, setServer] = createSignal<string>()
+  const server = () => {
+    const available = store.available()
+    const chosen = chosenServer()
+    if (chosen && available.includes(chosen)) return chosen
+    return defaultServer({ candidates: available })
+  }
+  const [projects] = createResource(server, (id) => listProjects(props.ctx, id).catch(() => []))
   const [projectID, setProjectID] = createSignal<string>()
   const [form, setForm] = createStore<Form>(toForm({}))
   const [loading, setLoading] = createSignal(false)
   const [saving, setSaving] = createSignal(false)
   const [error, setError] = createSignal<string>()
 
-  // Default to the focused session's project once the list arrives.
+  // Default to the focused session's project once the server's list arrives.
   createEffect(() => {
     const list = projects()
-    if (!list?.length || projectID()) return
-    const current = props.ctx.sessions.current()?.project?.id
+    if (!list?.length || (projectID() && list.some((p) => p.id === projectID()))) return
+    const session = props.ctx.sessions.current()
+    const current = session && store.canonical(session.server.id) === server() ? session.project?.id : undefined
     setProjectID(list.find((p) => p.id === current)?.id ?? list[0]!.id)
   })
 
   createEffect(
-    on(projectID, async (id) => {
-      if (!id) return
+    on([server, projectID], async ([serverID, id]) => {
+      if (!serverID || !id) return
       setLoading(true)
       setError(undefined)
       try {
-        const { settings } = await props.store.rpc().getSettings({ projectID: id })
+        const { settings } = await store.rpc(serverID).getSettings({ projectID: id })
+        if (serverID !== server() || id !== projectID()) return
         setForm(reconcile(toForm(settings)))
       } catch (e) {
         setError(errorMessage(e))
@@ -43,12 +55,13 @@ export function SettingsView(props: { ctx: Ctx; store: TaskStore }) {
   )
 
   const save = async () => {
+    const serverID = server()
     const id = projectID()
-    if (!id) return
+    if (!serverID || !id) return
     setError(undefined)
     setSaving(true)
     try {
-      const { settings } = await props.store.rpc().saveSettings({ projectID: id, settings: fromForm(form) })
+      const { settings } = await store.rpc(serverID).saveSettings({ projectID: id, settings: fromForm(form) })
       setForm(reconcile(toForm(settings)))
       props.ctx.toast.show({ variant: "success", title: "Workflow settings saved" })
     } catch (e) {
@@ -87,6 +100,19 @@ export function SettingsView(props: { ctx: Ctx; store: TaskStore }) {
         title="Project"
         footer={<Show when={error()}>{(message) => <p class="ocwf-settings-error">{message()}</p>}</Show>}
       >
+        <Show when={store.available().length > 1}>
+          <ui.SettingsRow id="workflow-server" title="Server" description="The machine whose projects these settings are for.">
+            <ui.Select
+              label="Server"
+              value={server()}
+              onChange={(id) => {
+                setProjectID(undefined)
+                setServer(id)
+              }}
+              options={store.available().map((id) => ({ value: id, label: store.serverName(id) }))}
+            />
+          </ui.SettingsRow>
+        </Show>
         <ui.SettingsRow id="workflow-project" title="Project" description="The project these settings apply to.">
           <ui.Select
             label="Project"

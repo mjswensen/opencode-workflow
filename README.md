@@ -50,9 +50,21 @@ If the plugin's server part was already loaded before you added the GUI part, re
 - When the plugin starts a session (implementation or feedback), the session opens in a background tab so you can watch it. You can also click a card's session buttons to open its sessions. The **⋯** menu has Check now, Retry, Start feedback session, Re-run hook, Abandon and Remove from board.
 - Toasts announce status changes. Cards that need you are colored, and a system notification fires when a task enters one of these statuses: Draft (blue, review the PR and mark it ready), Responding to feedback (amber), Ready to merge (green) or Failed (red). A card turns orange, whatever its status, while one of its sessions is waiting for you to answer a question or a permission prompt; that one has no notification of its own.
 
+## Using several machines
+
+Desktop can list more than one server: its own (the sidecar) and other machines you've added. The board shows tasks from every listed server that runs the plugin.
+
+- **Install the plugin on every machine** you want to run tasks on or view the board from, with the same version and the same `location_idle_timeout` setting. A server without the plugin is skipped. A server with a version the board can't read shows a short note instead of its tasks.
+- **Tasks live on the machine where they were created.** That machine's coordinator creates the worktree, runs the sessions and hooks, and polls GitHub. Other machines only show the task and send your actions to it.
+- **New task** asks which server to use when more than one is available. It defaults to the focused session's server, then the last one you used, then the app's own server.
+- **Settings are per machine.** Settings → Workflow has a server picker when more than one server is available. Settings aren't copied between machines.
+- When cards from more than one server are on the board, each card shows its server's name, and the project filter shows the server next to each project.
+- If a server disconnects, its cards stay on the board, dimmed and marked **Offline**, with their actions turned off. They reload when it reconnects. The titlebar count leaves offline servers out.
+- A machine listed twice (for example the app's own server and a `http://127.0.0.1:…` entry for it) shows its tasks once.
+
 ## Configure (per project)
 
-Open **Settings → Workflow** and pick a project. **Every field is optional. Empty means "skip that step" or "use OpenCode's default".**
+Open **Settings → Workflow** and pick a project (and the server, if you have more than one). **Every field is optional. Empty means "skip that step" or "use OpenCode's default".**
 
 | Setting | What it does |
 | --- | --- |
@@ -116,7 +128,7 @@ bun run build      # builds the Desktop GUI to dist/gui-experimental.cjs
 ```
 
 ```sh
-bun test           # unit tests: status rules, poller, engine, lifecycle, storage, settings form
+bun test           # unit tests: status rules, poller, engine, lifecycle, storage, settings form, server choice
 bun run typecheck
 bun run dev        # rebuild the GUI on change; Desktop reloads it
 ```
@@ -133,4 +145,4 @@ Editing `src/*.ts` hot-reloads the server part. The coordinator resumes from sto
 | `src/poller.ts`, `src/github.ts`, `src/evaluate.ts` | PR polling and the status rules. |
 | `src/lifecycle.ts` | Hooks, feedback sessions, cleanup and abandon. |
 | `src/rpc.ts` | The RPC contract shared by the server and the GUI. |
-| `src/gui.tsx`, `src/gui/` | The Desktop GUI: board, settings and notifications. |
+| `src/gui.tsx`, `src/gui/` | The Desktop GUI: board, settings and notifications. `src/gui/servers.ts` holds the rules for showing several servers. |

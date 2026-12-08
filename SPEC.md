@@ -17,10 +17,12 @@ Source draft: Notion page "OpenCode workflow plugin". This file is the agreed de
   - The GUI sends every RPC call to the coordinator's location. Calls without a location already go to home. The GUI calls `ensureRunning` from its `setup` to wake the coordinator.
   - Users must set `"experimental": { "location_idle_timeout": false }`. Otherwise the home location, which has no sessions, may unload.
   - On every `setup`, the coordinator picks up from storage. Reloads and restarts are expected.
+  - **One coordinator per machine.** Each machine with the plugin installed runs its own coordinator, which owns the tasks whose worktrees are on that machine. The GUI shows the tasks of every server it lists (see *Several servers* under GUI).
 - **Storage** (`ctx.storage`, global per plugin ID):
   - `task/<projectID>/<issueID>/<createdAt>`: the task record. Its task ID is the part after `task/`. The `createdAt` suffix keeps a later task for the same issue separate from an ended one.
   - `settings/<projectID>`: the project's settings.
-- **Core logic:** a pure function `(task, prSnapshot, settings) → { status, subStatus, actions, hooks }`, unit-tested with `bun test`. `gh`, `git`, shell execution and `ctx` sit behind small adapters that tests replace. The GUI is tested by hand.
+  - `instance`: the coordinator's `instanceID`, a random ID made on first start and kept.
+- **Core logic:** a pure function `(task, prSnapshot, settings) → { status, subStatus, actions, hooks }`, unit-tested with `bun test`. `gh`, `git`, shell execution and `ctx` sit behind small adapters that tests replace. The GUI's pure rules (`labels.ts`, `settings-form.ts`, `servers.ts`) are unit-tested; the rest of the GUI is tested by hand.
 - **Shell execution:**
   - Scripts, `gh` and `git` run with `Bun.spawn` through the user's login shell, so they get the user's `PATH` and auth.
   - Every run has a configurable timeout, and the last N KB of output is kept.
@@ -152,7 +154,7 @@ Abandon asks for confirmation.
 ## RPC contract (`src/rpc.ts`, id `opencode-workflow`)
 
 **Methods**
-- `ensureRunning`
+- `ensureRunning`, which wakes the coordinator and reports `directory`, `pid`, `startedAt`, `version`, `protocolVersion` (currently `1`) and `instanceID`. A GUI only talks to coordinators whose `protocolVersion` it supports; bump it on breaking contract changes.
 - `listTasks`
 - `getTask`
 - `createTask`, which starts Initializing in the background
@@ -204,18 +206,20 @@ The GUI part lives in `src/gui.tsx` and `src/gui/`. It's built with Vite to `dis
   - Columns: Initializing, Implementing, Draft, Refining, Ready to merge, and a collapsible **Done & failed** column for Complete, Closed, Failed and Abandoned.
   - Header: a project filter, **New task**, Reload and Close.
 - **New task:**
-  - A project picker (`dialogs.select`) defaults to the filtered project or the focused session's project.
+  - A server picker (`dialogs.select`), shown only when more than one server can take tasks. It defaults to the focused session's server if it can, then the last server used (kept in the GUI's `ctx.storage`), then the sidecar. A filtered project fixes the server and skips the picker.
+  - A project picker (`dialogs.select`) lists that server's `project.list` and defaults to the filtered project or the focused session's project.
   - An issue ID prompt (`dialogs.prompt`) follows.
+  - There's no duplicate-issue check across servers; the same project isn't expected on two machines.
   - Errors appear as toasts.
 - **Cards** show:
-  - the issue ID and a project badge
+  - the project avatar, then the server's name when cards from more than one server are on the board, then the issue ID
   - a sub-status chip (Refining) or an end-state chip
   - the PR link (opened externally) and the branch
   - the feedback list
   - the failure (expandable, with output)
   - any polling error and the last 3 warnings
   - session buttons, which open the session's tab and close the board
-- **Cards waiting on the user** get a colored border and tint from the `--v2-state-*` variables: Draft (info), Responding to feedback (warning), Ready to merge (success) and Failed (danger). A card whose sessions have an open question or permission prompt is orange (`--v2-orange-100`/`300`, or `1200`/`900` in the dark scheme) whatever its status; the card reads these from the sidecar's synced data (`session.form` and `session.permission`), fetching each session's list once and then following events. `attentionOf` in `labels.ts` defines this set, and the notifications below use the same function, without the question case.
+- **Cards waiting on the user** get a colored border and tint from the `--v2-state-*` variables: Draft (info), Responding to feedback (warning), Ready to merge (success) and Failed (danger). A card whose sessions have an open question or permission prompt is orange (`--v2-orange-100`/`300`, or `1200`/`900` in the dark scheme) whatever its status; the card reads these from its server's synced data (`ctx.servers.get(server).data`) (`session.form` and `session.permission`), fetching each session's list once and then following events. `attentionOf` in `labels.ts` defines this set, and the notifications below use the same function, without the question case.
 - **Card actions** (in a menu):
   - Check now
   - Retry (when the task has Failed)
@@ -223,12 +227,20 @@ The GUI part lives in `src/gui.tsx` and `src/gui/`. It's built with Vite to `dis
   - Re-run the current hook
   - Abandon… (with a destructive confirmation)
   - Remove from board (ended tasks only)
-- **Window task store:** each window keeps a copy of every task.
-  - It loads the full list (after `ensureRunning`) whenever the app's server connects or reconnects, then follows `taskUpdated` and `taskRemoved`.
-  - It shows a toast on every status change.
-  - It calls `ctx.attention.notify` on entering Draft, Responding to feedback, Ready to merge or Failed. The notification ID is unique per change, so only one window notifies.
+- **Window task store** (`src/gui/tasks.ts`): each window keeps a copy of every task on every server it lists.
+  - It follows `ctx.servers.list()`. For each connected server it calls `server.client.rpc(Workflow)`: `ensureRunning`, then `listTasks`, then follows `taskUpdated` and `taskRemoved`. Events are live only and `events.on` ends when the stream drops, so it resubscribes and reloads whenever the server reconnects or its `client` changes.
+  - Tasks are keyed `${serverID}\n${taskID}` and carry the ID of the server they were loaded from. That server is the task's server for every action. It isn't stored in the task, because each client names the same server differently (`"sidecar"` locally, a URL elsewhere).
+  - It shows a toast on every status change, and opens each session the coordinator starts as a background tab on the task's server.
+  - It calls `ctx.attention.notify` on entering Draft, Responding to feedback, Ready to merge or Failed. The notification ID includes the server ID and is unique per change, so only one window notifies.
+- **Several servers:** the rules live in `src/gui/servers.ts`, which is unit-tested.
+  - **No plugin:** when `ensureRunning` fails with an RPC error, the server is skipped silently and tried again on its next connect. Other failures show a banner naming the server.
+  - **Incompatible:** when `protocolVersion` isn't one the GUI supports, the server contributes no tasks and the board shows a short note.
+  - **Duplicates:** servers that report the same `instanceID` are one machine; only one of them shows tasks and raises toasts, tabs and notifications. A connected server wins, then the `builtin` one, then a `local` one, then the first in list order.
+  - **Offline:** when a server disconnects, its cards stay, dimmed and labelled "Offline", with the action menu and session buttons turned off, until it reconnects and reloads. A failed reload keeps the last cards too.
+  - **Title bar:** "Workflow (N need you)" counts Failed and Responding to feedback tasks on every connected server; offline servers are left out.
+  - **Project filter:** lists the projects of every shown server, keyed by server and project ID, with the server's name after the project when more than one server is in use.
 - **Settings:** a `SettingsPage` named "Workflow".
-  - It has a project picker, defaulting to the focused session's project, and a Save action.
+  - It has a server picker (shown when more than one server is available, defaulting to the sidecar), a project picker for that server, defaulting to the focused session's project, and a Save action. Each coordinator stores the settings of its own projects; nothing is copied between machines.
   - Its sections are Sessions (prompts, agent, model), Worktree (branch name, base ref, issue ID pattern), Polling, and Hooks (timeout plus one script per status and sub-status).
   - Empty fields are saved as unset.
 

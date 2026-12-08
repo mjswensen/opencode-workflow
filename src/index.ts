@@ -8,7 +8,7 @@ import { Poller } from "./poller.js"
 import { makePorts } from "./ports.js"
 import { Workflow } from "./rpc.js"
 import type { Task } from "./schema.js"
-import { Store } from "./store.js"
+import { PROTOCOL_VERSION, Store } from "./store.js"
 
 export const PLUGIN_ID = "opencode-workflow"
 
@@ -44,8 +44,10 @@ export default Plugin.define({
     // Assigned once the RPC is registered; tasks can't change before then.
     let emitTaskUpdated: (task: Task, previous: Task | undefined) => Promise<void> = async () => {}
     let emitTaskRemoved: (taskID: string) => Promise<void> = async () => {}
+    const store = new Store(ctx.storage, log)
+    const instanceID = await store.instanceID()
     const coordinator = new Coordinator({
-      store: new Store(ctx.storage, log),
+      store,
       onTaskUpdated: (task, previous) => emitTaskUpdated(task, previous),
       onTaskRemoved: (taskID) => emitTaskRemoved(taskID),
     })
@@ -61,6 +63,8 @@ export default Plugin.define({
         pid: process.pid,
         startedAt,
         version: ctx.app.version,
+        protocolVersion: PROTOCOL_VERSION,
+        instanceID,
       }),
       listTasks: async ({ projectID }) => ({ tasks: coordinator.listTasks({ projectID }) }),
       getTask: async ({ taskID }, context) => {

@@ -1,6 +1,5 @@
 import type { Plugin } from "@opencode/plugin/gui"
 import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js"
-import type { Task } from "../schema.js"
 import {
   attentionOf,
   COLUMNS,
@@ -12,36 +11,76 @@ import {
   SUB_STATUS_LABELS,
   STATUS_LABELS,
 } from "./labels.js"
-import type { TaskStore } from "./tasks.js"
+import { defaultServer, serverKey } from "./servers.js"
+import type { ServerTask, TaskStore } from "./tasks.js"
 
 type Ctx = Parameters<Plugin.Setup>[0]
 
-interface ProjectOption {
+export interface ProjectOption {
+  /** `${server}\n${id}`: project IDs are per machine. */
+  key: string
+  server: string
   id: string
   directory: string
   name: string
   icon?: ProjectIcon
 }
 
-export async function listProjects(ctx: Ctx): Promise<ProjectOption[]> {
-  const projects = await ctx.client.project.list({})
+/** The projects on one server, by name. */
+export async function listProjects(ctx: Ctx, serverID: string): Promise<ProjectOption[]> {
+  const server = ctx.servers.get(serverID)
+  if (!server) throw new Error(`The server ${serverID} isn't listed`)
+  const projects = await server.client.project.list({})
   return projects
-    .map((p) => ({ id: p.id, directory: p.canonical, name: p.name || projectName(p.canonical), icon: p.icon }))
+    .map((p) => ({
+      key: serverKey(serverID, p.id),
+      server: serverID,
+      id: p.id,
+      directory: p.canonical,
+      name: p.name || projectName(p.canonical),
+      icon: p.icon,
+    }))
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
-/** Asks for a project (defaulting to the focused session's) and an issue ID, then creates the task. */
-export async function newTask(ctx: Ctx, store: TaskStore, preferredProjectID?: string) {
+/**
+ * Asks for a server (when more than one can take tasks), a project on it and an issue ID, then creates the task on
+ * that server. A preferred project, such as the board's filter, fixes the server.
+ */
+export async function newTask(ctx: Ctx, store: TaskStore, preferred?: { server: string; projectID: string }) {
+  const candidates = store.available()
+  if (!candidates.length) {
+    ctx.toast.show({ variant: "error", title: "No connected server runs the workflow plugin" })
+    return
+  }
+  const session = ctx.sessions.current()
+  const focused = session ? store.canonical(session.server.id) : undefined
+  let server: string | undefined
+  if (preferred && candidates.includes(preferred.server)) {
+    server = preferred.server
+  } else {
+    server = defaultServer({ candidates, focused, lastUsed: store.lastServer.get() })
+    if (candidates.length > 1) {
+      server = await ctx.dialogs.select({
+        title: "New task: choose a server",
+        placeholder: "Search servers",
+        current: server,
+        options: candidates.map((id) => ({ title: store.serverName(id), description: ctx.servers.get(id)?.url, value: id })),
+      })
+    }
+  }
+  if (!server) return
+
   let projects: ProjectOption[]
   try {
-    projects = await listProjects(ctx)
+    projects = await listProjects(ctx, server)
   } catch (error) {
     ctx.toast.show({ variant: "error", title: "Could not list projects", description: errorMessage(error) })
     return
   }
-  const current = preferredProjectID ?? ctx.sessions.current()?.project?.id
+  const current = preferred?.server === server ? preferred.projectID : focused === server ? session?.project?.id : undefined
   const projectID = await ctx.dialogs.select({
-    title: "New task: choose a project",
+    title: candidates.length > 1 ? `New task on ${store.serverName(server)}: choose a project` : "New task: choose a project",
     placeholder: "Search projects",
     current,
     options: projects.map((p) => ({ title: p.name, description: p.directory, value: p.id })),
@@ -56,7 +95,8 @@ export async function newTask(ctx: Ctx, store: TaskStore, preferredProjectID?: s
   })
   if (!issueID) return
   try {
-    await store.rpc().createTask({ projectID: project.id, projectDirectory: project.directory, issueID })
+    await store.rpc(server).createTask({ projectID: project.id, projectDirectory: project.directory, issueID })
+    store.lastServer.set(server)
   } catch (error) {
     ctx.toast.show({ variant: "error", title: "Could not create the task", description: errorMessage(error) })
   }
@@ -65,18 +105,38 @@ export async function newTask(ctx: Ctx, store: TaskStore, preferredProjectID?: s
 export function Board(props: { ctx: Ctx; store: TaskStore; close: () => void }) {
   const ctx = props.ctx
   const ui = ctx.ui
+  const store = props.store
   const [projectFilter, setProjectFilter] = createSignal<string>("all")
   const [expanded, setExpanded] = createSignal(false)
-  const [projects] = createResource(() => listProjects(ctx).catch(() => []))
+
+  // Projects from every server on the board. A server that can't answer (offline, say) keeps its last list.
+  const [projects] = createResource(
+    () => store.servers().join("\n"),
+    async (_key, { value: previous }: { value?: ProjectOption[] }) => {
+      const lists = await Promise.all(
+        store.servers().map((server) =>
+          listProjects(ctx, server).catch(() => (previous ?? []).filter((p) => p.server === server)),
+        ),
+      )
+      return lists.flat()
+    },
+  )
+
+  const multiServer = () => store.servers().length > 1
+  // Badges only matter when cards from more than one server are on the board.
+  const badges = createMemo(() => new Set(store.tasks().map((entry) => entry.server)).size > 1)
 
   const visible = createMemo(() =>
-    props.store.tasks().filter((t) => projectFilter() === "all" || t.projectID === projectFilter()),
+    store
+      .tasks()
+      .filter((entry) => projectFilter() === "all" || serverKey(entry.server, entry.task.projectID) === projectFilter()),
   )
-  const projectsByID = createMemo(() => new Map((projects() ?? []).map((p) => [p.id, p])))
-  const projectOf = (task: Task) => {
-    const project = projectsByID().get(task.projectID)
-    return { name: project?.name ?? projectName(task.projectDirectory), icon: project?.icon }
+  const projectsByKey = createMemo(() => new Map((projects() ?? []).map((p) => [p.key, p])))
+  const projectOf = (entry: ServerTask) => {
+    const project = projectsByKey().get(serverKey(entry.server, entry.task.projectID))
+    return { name: project?.name ?? projectName(entry.task.projectDirectory), icon: project?.icon }
   }
+  const filtered = () => projectsByKey().get(projectFilter())
 
   return (
     <div class="ocwf-board" role="dialog" aria-label="Workflow board">
@@ -89,18 +149,24 @@ export function Board(props: { ctx: Ctx; store: TaskStore; close: () => void }) 
             onChange={setProjectFilter}
             options={[
               { value: "all", label: "All projects" },
-              ...(projects() ?? []).map((p) => ({ value: p.id, label: p.name })),
+              ...(projects() ?? []).map((p) => ({
+                value: p.key,
+                label: multiServer() ? `${p.name} · ${store.serverName(p.server)}` : p.name,
+              })),
             ]}
           />
           <ui.Button
             variant="contrast"
             icon="plus"
-            onClick={() => void newTask(ctx, props.store, projectFilter() === "all" ? undefined : projectFilter())}
+            onClick={() => {
+              const project = filtered()
+              void newTask(ctx, store, project ? { server: project.server, projectID: project.id } : undefined)
+            }}
           >
             New task
           </ui.Button>
           <ui.Tooltip value="Reload">
-            <ui.IconButton icon="refresh" label="Reload" variant="ghost" onClick={() => void props.store.reload()} />
+            <ui.IconButton icon="refresh" label="Reload" variant="ghost" onClick={() => void store.reload()} />
           </ui.Tooltip>
           <ui.Tooltip value="Close" keys={["Esc"]}>
             <ui.IconButton icon="close" label="Close" variant="ghost" onClick={props.close} />
@@ -108,15 +174,27 @@ export function Board(props: { ctx: Ctx; store: TaskStore; close: () => void }) 
         </div>
       </header>
 
-      <Show when={props.store.loadError()}>
-        {(message) => <p class="ocwf-banner">The workflow coordinator isn't answering: {message()}</p>}
-      </Show>
+      <For each={store.loadErrors()}>
+        {(failure) => (
+          <p class="ocwf-banner">
+            The workflow coordinator on {store.serverName(failure.server)} isn't answering: {failure.message}
+          </p>
+        )}
+      </For>
+      <For each={store.incompatible()}>
+        {(server) => (
+          <p class="ocwf-note">
+            {store.serverName(server)} runs a version of the workflow plugin this board can't read, so its tasks aren't
+            shown. Install the same version on both machines.
+          </p>
+        )}
+      </For>
 
-      <Show when={props.store.ready()} fallback={<div class="ocwf-loading"><ui.Loader size="large" /></div>}>
+      <Show when={store.ready()} fallback={<div class="ocwf-loading"><ui.Loader size="large" /></div>}>
         <div class="ocwf-columns">
           <For each={COLUMNS}>
             {(column) => {
-              const cards = () => visible().filter((t) => column.statuses.includes(t.status))
+              const cards = () => visible().filter((entry) => column.statuses.includes(entry.task.status))
               const collapsed = () => !!column.collapsible && !expanded()
               return (
                 <section class="ocwf-column" classList={{ "ocwf-collapsed": collapsed() }}>
@@ -133,7 +211,16 @@ export function Board(props: { ctx: Ctx; store: TaskStore; close: () => void }) 
                   <Show when={!collapsed()}>
                     <div class="ocwf-cards">
                       <For each={cards()} fallback={<p class="ocwf-empty">No tasks</p>}>
-                        {(task) => <Card ctx={ctx} store={props.store} task={task} project={projectOf(task)} close={props.close} />}
+                        {(entry) => (
+                          <Card
+                            ctx={ctx}
+                            store={store}
+                            entry={entry}
+                            project={projectOf(entry)}
+                            badge={badges() ? store.serverName(entry.server) : undefined}
+                            close={props.close}
+                          />
+                        )}
                       </For>
                     </div>
                   </Show>
@@ -172,14 +259,19 @@ function ProjectAvatar(props: { ui: Ctx["ui"]; name: string; icon?: ProjectIcon 
 function Card(props: {
   ctx: Ctx
   store: TaskStore
-  task: Task
+  entry: ServerTask
   project: { name: string; icon?: ProjectIcon }
+  /** The server's name, when cards from more than one server are on the board. */
+  badge?: string
   close: () => void
 }) {
   const ctx = props.ctx
   const ui = ctx.ui
   const [busy, setBusy] = createSignal(false)
-  const task = () => props.task
+  const task = () => props.entry.task
+  // Every action goes to the server the task was loaded from.
+  const server = () => props.entry.server
+  const online = () => props.store.online(server())
   const ended = () => ["complete", "closed", "abandoned"].includes(task().status)
 
   const run = async (title: string, action: () => Promise<unknown>) => {
@@ -192,17 +284,17 @@ function Card(props: {
       setBusy(false)
     }
   }
-  const rpc = () => props.store.rpc()
+  const rpc = () => props.store.rpc(server())
   const taskID = () => ({ taskID: task().id })
 
   const openSession = (id: string) => {
-    ctx.tabs.open({ server: "sidecar", id }, { focus: true })
+    ctx.tabs.open({ server: server(), id }, { focus: true })
     props.close()
   }
 
-  // Open questions (forms) and permission prompts on the task's sessions. Events keep the synced data current, but
-  // only from when this window connected, so fetch each session's current list once too.
-  const data = () => ctx.servers.get("sidecar")?.data
+  // Open questions (forms) and permission prompts on the task's sessions, from its server's synced data. Events keep
+  // it current, but only from when this window connected, so fetch each session's current list once too.
+  const data = () => (online() ? ctx.servers.get(server())?.data : undefined)
   const sessionIDs = createMemo(() => task().sessions.map((session) => session.id), undefined, {
     equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
   })
@@ -271,15 +363,30 @@ function Card(props: {
   }
 
   return (
-    <article class="ocwf-card" data-attention={attentionOf(task(), asking())}>
+    <article
+      class="ocwf-card"
+      data-attention={online() ? attentionOf(task(), asking()) : undefined}
+      data-offline={online() ? undefined : ""}
+    >
       <div class="ocwf-card-head">
         <ProjectAvatar ui={ui} name={props.project.name} icon={props.project.icon} />
+        <Show when={props.badge}>{(name) => <span class="ocwf-server">{name()}</span>}</Show>
         <strong class="ocwf-issue">{task().issueID}</strong>
         <span class="ocwf-spacer" />
+        <Show when={!online()}>
+          <span class="ocwf-chip ocwf-offline">Offline</span>
+        </Show>
         <Show when={busy()}>
           <ui.Loader size="small" />
         </Show>
-        <ui.Menu label={`Actions for ${task().issueID}`} trigger="icon" icon="outline-dots" placement="bottom-end" items={menu()} />
+        <ui.Menu
+          label={`Actions for ${task().issueID}`}
+          trigger="icon"
+          icon="outline-dots"
+          placement="bottom-end"
+          items={menu()}
+          disabled={!online()}
+        />
       </div>
 
       <Show when={task().status !== "refining" ? undefined : task().subStatus}>
@@ -330,7 +437,7 @@ function Card(props: {
         <div class="ocwf-sessions">
           <For each={task().sessions}>
             {(session, index) => (
-              <button type="button" class="ocwf-session" onClick={() => openSession(session.id)} disabled={ended()}>
+              <button type="button" class="ocwf-session" onClick={() => openSession(session.id)} disabled={ended() || !online()}>
                 {session.kind === "implement" ? "Implement" : `Feedback ${index()}`}
               </button>
             )}
