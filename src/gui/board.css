@@ -132,6 +132,18 @@
   --ocwf-attention-bg: var(--v2-state-bg-success);
   --ocwf-attention-border: var(--v2-state-border-success);
 }
+/*
+ * The theme has only four state colors, so a session's open question or permission prompt uses the orange scale,
+ * picked the way the theme picks its state tints from the yellow, green, … scales.
+ */
+.ocwf-card[data-attention="asking"] {
+  --ocwf-attention-bg: var(--v2-orange-100);
+  --ocwf-attention-border: var(--v2-orange-300);
+}
+[data-color-scheme="dark"] .ocwf-card[data-attention="asking"] {
+  --ocwf-attention-bg: var(--v2-orange-1200);
+  --ocwf-attention-border: var(--v2-orange-900);
+}
 .ocwf-card-head {
   display: flex;
   align-items: center;

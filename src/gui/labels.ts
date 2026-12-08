@@ -23,10 +23,14 @@ export const HOOK_LABELS: Record<HookKey, string> = { ...STATUS_LABELS, ...SUB_S
 export const statusLabel = (task: Pick<Task, "status" | "subStatus">) =>
   task.subStatus ? `${STATUS_LABELS[task.status]} › ${SUB_STATUS_LABELS[task.subStatus]}` : STATUS_LABELS[task.status]
 
-/** Why a task is waiting on the user, if it is. Colors the card and raises a system notification. */
-export type Attention = "failed" | "review_draft" | "feedback" | "merge"
+/**
+ * Why a task is waiting on the user, if it is. Colors the card, and every reason except `asking` raises a system
+ * notification. `asking` (one of the task's sessions has an open question or permission prompt) wins over the status.
+ */
+export type Attention = "asking" | "failed" | "review_draft" | "feedback" | "merge"
 
-export const attentionOf = (task: Pick<Task, "status" | "subStatus">): Attention | undefined => {
+export const attentionOf = (task: Pick<Task, "status" | "subStatus">, asking = false): Attention | undefined => {
+  if (asking) return "asking"
   if (task.status === "failed") return "failed"
   if (task.status === "draft") return "review_draft"
   if (task.status === "ready_to_merge") return "merge"

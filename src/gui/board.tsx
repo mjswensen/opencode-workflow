@@ -1,5 +1,5 @@
 import type { Plugin } from "@opencode/plugin/gui"
-import { createMemo, createResource, createSignal, For, Show } from "solid-js"
+import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js"
 import type { Task } from "../schema.js"
 import { attentionOf, COLUMNS, errorMessage, HOOK_LABELS, projectName, SUB_STATUS_LABELS, STATUS_LABELS } from "./labels.js"
 import type { TaskStore } from "./tasks.js"
@@ -158,6 +158,28 @@ function Card(props: { ctx: Ctx; store: TaskStore; task: Task; project: string; 
     props.close()
   }
 
+  // Open questions (forms) and permission prompts on the task's sessions. Events keep the synced data current, but
+  // only from when this window connected, so fetch each session's current list once too.
+  const data = () => ctx.servers.get("sidecar")?.data
+  const sessionIDs = createMemo(() => task().sessions.map((session) => session.id), undefined, {
+    equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
+  })
+  createEffect(() => {
+    const synced = data()
+    if (!synced || ended()) return
+    for (const id of sessionIDs()) {
+      synced.session.form.sync(id).catch(() => undefined)
+      synced.session.permission.sync(id).catch(() => undefined)
+    }
+  })
+  const asking = createMemo(() => {
+    const synced = data()
+    if (!synced || ended()) return false
+    return sessionIDs().some(
+      (id) => (synced.session.form.list(id)?.length ?? 0) > 0 || (synced.session.permission.list(id)?.length ?? 0) > 0,
+    )
+  })
+
   const menu = () => {
     const t = task()
     const items: { label: string; icon?: Parameters<typeof ui.Icon>[0]["name"]; onSelect(): void }[] = []
@@ -207,7 +229,7 @@ function Card(props: { ctx: Ctx; store: TaskStore; task: Task; project: string; 
   }
 
   return (
-    <article class="ocwf-card" data-attention={attentionOf(task())}>
+    <article class="ocwf-card" data-attention={attentionOf(task(), asking())}>
       <div class="ocwf-card-head">
         <strong class="ocwf-issue">{task().issueID}</strong>
         <span class="ocwf-badge">{props.project}</span>

@@ -215,7 +215,7 @@ The GUI part lives in `src/gui.tsx` and `src/gui/`. It's built with Vite to `dis
   - the failure (expandable, with output)
   - any polling error and the last 3 warnings
   - session buttons, which open the session's tab and close the board
-- **Cards waiting on the user** get a colored border and tint from the `--v2-state-*` variables: Draft (info), Responding to feedback (warning), Ready to merge (success) and Failed (danger). `attentionOf` in `labels.ts` defines this set, and the notifications below use the same function.
+- **Cards waiting on the user** get a colored border and tint from the `--v2-state-*` variables: Draft (info), Responding to feedback (warning), Ready to merge (success) and Failed (danger). A card whose sessions have an open question or permission prompt is orange (`--v2-orange-100`/`300`, or `1200`/`900` in the dark scheme) whatever its status; the card reads these from the sidecar's synced data (`session.form` and `session.permission`), fetching each session's list once and then following events. `attentionOf` in `labels.ts` defines this set, and the notifications below use the same function, without the question case.
 - **Card actions** (in a menu):
   - Check now
   - Retry (when the task has Failed)

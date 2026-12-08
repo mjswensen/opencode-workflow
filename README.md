@@ -46,7 +46,7 @@ If the plugin's server part was already loaded before you added the GUI part, re
 - Click **Workflow** in the window titlebar, or run **Workflow: Open board** from the command palette.
 - Click **New task**, pick a project, and enter an issue ID. The task appears in **Initializing** and moves along by itself.
 - When the plugin starts a session (implementation or feedback), the session opens in a background tab so you can watch it. You can also click a card's session buttons to open its sessions. The **⋯** menu has Check now, Retry, Start feedback session, Re-run hook, Abandon and Remove from board.
-- Toasts announce status changes. Cards that need you are colored, and a system notification fires when a task enters one of these statuses: Draft (blue, review the PR and mark it ready), Responding to feedback (amber), Ready to merge (green) or Failed (red).
+- Toasts announce status changes. Cards that need you are colored, and a system notification fires when a task enters one of these statuses: Draft (blue, review the PR and mark it ready), Responding to feedback (amber), Ready to merge (green) or Failed (red). A card turns orange, whatever its status, while one of its sessions is waiting for you to answer a question or a permission prompt; that one has no notification of its own.
 
 ## Configure (per project)
 
