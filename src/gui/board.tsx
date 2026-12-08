@@ -1,7 +1,17 @@
 import type { Plugin } from "@opencode/plugin/gui"
 import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js"
 import type { Task } from "../schema.js"
-import { attentionOf, COLUMNS, errorMessage, HOOK_LABELS, projectName, SUB_STATUS_LABELS, STATUS_LABELS } from "./labels.js"
+import {
+  attentionOf,
+  COLUMNS,
+  errorMessage,
+  HOOK_LABELS,
+  projectAvatar,
+  projectName,
+  type ProjectIcon,
+  SUB_STATUS_LABELS,
+  STATUS_LABELS,
+} from "./labels.js"
 import type { TaskStore } from "./tasks.js"
 
 type Ctx = Parameters<Plugin.Setup>[0]
@@ -10,12 +20,13 @@ interface ProjectOption {
   id: string
   directory: string
   name: string
+  icon?: ProjectIcon
 }
 
 export async function listProjects(ctx: Ctx): Promise<ProjectOption[]> {
   const projects = await ctx.client.project.list({})
   return projects
-    .map((p) => ({ id: p.id, directory: p.canonical, name: p.name || projectName(p.canonical) }))
+    .map((p) => ({ id: p.id, directory: p.canonical, name: p.name || projectName(p.canonical), icon: p.icon }))
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
@@ -61,8 +72,11 @@ export function Board(props: { ctx: Ctx; store: TaskStore; close: () => void }) 
   const visible = createMemo(() =>
     props.store.tasks().filter((t) => projectFilter() === "all" || t.projectID === projectFilter()),
   )
-  const projectNames = createMemo(() => new Map((projects() ?? []).map((p) => [p.id, p.name])))
-  const projectOf = (task: Task) => projectNames().get(task.projectID) ?? projectName(task.projectDirectory)
+  const projectsByID = createMemo(() => new Map((projects() ?? []).map((p) => [p.id, p])))
+  const projectOf = (task: Task) => {
+    const project = projectsByID().get(task.projectID)
+    return { name: project?.name ?? projectName(task.projectDirectory), icon: project?.icon }
+  }
 
   return (
     <div class="ocwf-board" role="dialog" aria-label="Workflow board">
@@ -133,7 +147,35 @@ export function Board(props: { ctx: Ctx; store: TaskStore; close: () => void }) 
   )
 }
 
-function Card(props: { ctx: Ctx; store: TaskStore; task: Task; project: string; close: () => void }) {
+/** The project's icon as the sidebar shows it, named by a tooltip since it replaces the project name on the card. */
+function ProjectAvatar(props: { ui: Ctx["ui"]; name: string; icon?: ProjectIcon }) {
+  const avatar = createMemo(() => projectAvatar(props.name, props.icon))
+  const image = () => {
+    const a = avatar()
+    return a.kind === "image" ? a.src : undefined
+  }
+  const letter = () => {
+    const a = avatar()
+    return a.kind === "letter" ? a : undefined
+  }
+  return (
+    <props.ui.Tooltip value={props.name}>
+      <span class="ocwf-avatar" role="img" aria-label={props.name} data-color={letter()?.color}>
+        <Show when={image()} fallback={letter()?.letter}>
+          {(src) => <img src={src()} alt="" draggable={false} />}
+        </Show>
+      </span>
+    </props.ui.Tooltip>
+  )
+}
+
+function Card(props: {
+  ctx: Ctx
+  store: TaskStore
+  task: Task
+  project: { name: string; icon?: ProjectIcon }
+  close: () => void
+}) {
   const ctx = props.ctx
   const ui = ctx.ui
   const [busy, setBusy] = createSignal(false)
@@ -231,8 +273,8 @@ function Card(props: { ctx: Ctx; store: TaskStore; task: Task; project: string; 
   return (
     <article class="ocwf-card" data-attention={attentionOf(task(), asking())}>
       <div class="ocwf-card-head">
+        <ProjectAvatar ui={ui} name={props.project.name} icon={props.project.icon} />
         <strong class="ocwf-issue">{task().issueID}</strong>
-        <span class="ocwf-badge">{props.project}</span>
         <span class="ocwf-spacer" />
         <Show when={busy()}>
           <ui.Loader size="small" />

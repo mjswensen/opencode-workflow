@@ -155,7 +155,45 @@
 .ocwf-spacer {
   flex: 1;
 }
-.ocwf-badge,
+/* The project's avatar, drawn like the app sidebar's: its image, or its initial on the project's color. */
+.ocwf-avatar {
+  --ocwf-avatar-bg: var(--v2-avatar-bg-gray);
+  --ocwf-avatar-border: var(--v2-avatar-border-gray);
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--ocwf-avatar-bg);
+  box-shadow: inset 0 0 0 0.5px var(--ocwf-avatar-border);
+  color: var(--v2-avatar-fg, #fff);
+  font-size: 11px;
+  font-weight: 530;
+  line-height: 1;
+  text-transform: uppercase;
+  user-select: none;
+}
+.ocwf-avatar:has(img) {
+  background: none;
+  box-shadow: none;
+}
+.ocwf-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ocwf-avatar[data-color="orange"] { --ocwf-avatar-bg: var(--v2-avatar-bg-orange); --ocwf-avatar-border: var(--v2-avatar-border-orange); }
+.ocwf-avatar[data-color="yellow"] { --ocwf-avatar-bg: var(--v2-avatar-bg-yellow); --ocwf-avatar-border: var(--v2-avatar-border-yellow); }
+.ocwf-avatar[data-color="cyan"] { --ocwf-avatar-bg: var(--v2-avatar-bg-cyan); --ocwf-avatar-border: var(--v2-avatar-border-cyan); }
+.ocwf-avatar[data-color="green"] { --ocwf-avatar-bg: var(--v2-avatar-bg-green); --ocwf-avatar-border: var(--v2-avatar-border-green); }
+.ocwf-avatar[data-color="red"] { --ocwf-avatar-bg: var(--v2-avatar-bg-red); --ocwf-avatar-border: var(--v2-avatar-border-red); }
+.ocwf-avatar[data-color="pink"] { --ocwf-avatar-bg: var(--v2-avatar-bg-pink); --ocwf-avatar-border: var(--v2-avatar-border-pink); }
+.ocwf-avatar[data-color="blue"] { --ocwf-avatar-bg: var(--v2-avatar-bg-blue); --ocwf-avatar-border: var(--v2-avatar-border-blue); }
+.ocwf-avatar[data-color="purple"] { --ocwf-avatar-bg: var(--v2-avatar-bg-purple); --ocwf-avatar-border: var(--v2-avatar-border-purple); }
 .ocwf-chip {
   border-radius: 999px;
   padding: 1px 8px;

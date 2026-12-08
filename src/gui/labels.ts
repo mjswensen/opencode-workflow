@@ -50,6 +50,31 @@ export const COLUMNS: { id: string; title: string; statuses: Status[]; collapsib
 
 export const projectName = (directory: string) => directory.split("/").filter(Boolean).at(-1) ?? directory
 
+/** A project's `icon` as `client.project.list` returns it. */
+export interface ProjectIcon {
+  url?: string
+  override?: string
+  color?: string
+}
+
+const AVATAR_COLORS = ["orange", "yellow", "cyan", "green", "red", "pink", "blue", "purple", "gray"] as const
+export type AvatarColor = (typeof AVATAR_COLORS)[number]
+
+/**
+ * How the app's sidebar draws a project's avatar: the user's chosen image, else the discovered image unless the user
+ * picked a color, else the name's first letter on the chosen color (older color names map to their nearest one).
+ */
+export const projectAvatar = (
+  name: string,
+  icon?: ProjectIcon,
+): { kind: "image"; src: string } | { kind: "letter"; letter: string; color: AvatarColor } => {
+  const src = icon?.override || (icon?.color ? undefined : icon?.url)
+  if (src) return { kind: "image", src }
+  const key = icon?.color === "mint" ? "cyan" : icon?.color === "lime" ? "green" : icon?.color
+  const color = AVATAR_COLORS.find((c) => c === key) ?? "gray"
+  return { kind: "letter", letter: Array.from(name)[0]?.toUpperCase() ?? "", color }
+}
+
 /** RPC errors arrive as plain `{ type, message }` objects. */
 export const errorMessage = (error: unknown) =>
   error && typeof error === "object" && "message" in error ? String((error as { message: unknown }).message) : String(error)

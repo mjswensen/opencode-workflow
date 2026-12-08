@@ -1,5 +1,23 @@
 import { describe, expect, test } from "bun:test"
-import { attentionOf } from "../src/gui/labels.js"
+import { attentionOf, projectAvatar } from "../src/gui/labels.js"
+
+describe("projectAvatar", () => {
+  test("prefers the user's chosen image, then the discovered one", () => {
+    expect(projectAvatar("web", { override: "data:o", url: "data:u", color: "pink" })).toEqual({ kind: "image", src: "data:o" })
+    expect(projectAvatar("web", { url: "data:u" })).toEqual({ kind: "image", src: "data:u" })
+  })
+
+  test("a chosen color hides the discovered image and colors the initial", () => {
+    expect(projectAvatar("web", { url: "data:u", color: "pink" })).toEqual({ kind: "letter", letter: "W", color: "pink" })
+  })
+
+  test("maps older color names and falls back to gray", () => {
+    expect(projectAvatar("api", { color: "mint" })).toMatchObject({ color: "cyan" })
+    expect(projectAvatar("api", { color: "lime" })).toMatchObject({ color: "green" })
+    expect(projectAvatar("api", { color: "chartreuse" })).toMatchObject({ color: "gray" })
+    expect(projectAvatar("api")).toEqual({ kind: "letter", letter: "A", color: "gray" })
+  })
+})
 
 describe("attentionOf", () => {
   test("names why a task is waiting on the user", () => {
