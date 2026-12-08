@@ -37,6 +37,13 @@
   color: var(--v2-state-fg-danger);
   border-bottom: 1px solid var(--v2-border-border-muted);
 }
+/* A server whose coordinator this board can't read. */
+.ocwf-note {
+  margin: 0;
+  padding: 8px 16px;
+  color: var(--v2-text-text-muted);
+  border-bottom: 1px solid var(--v2-border-border-muted);
+}
 .ocwf-loading {
   flex: 1;
   display: grid;
@@ -211,6 +218,28 @@
 }
 .ocwf-chip[data-status="failed"] {
   color: var(--v2-state-fg-danger);
+}
+/* The card's server, shown only when cards from more than one server are on the board. */
+.ocwf-server {
+  flex-shrink: 1;
+  min-width: 0;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: 4px;
+  padding: 0 5px;
+  font-size: 11px;
+  background: var(--v2-background-bg-layer-02);
+  color: var(--v2-text-text-muted);
+}
+/* A card whose server is disconnected: kept, dimmed, with its actions off until the server reconnects. */
+.ocwf-card[data-offline] {
+  opacity: 0.55;
+}
+.ocwf-chip.ocwf-offline {
+  align-self: center;
+  color: var(--v2-text-text-muted);
 }
 .ocwf-meta {
   display: flex;

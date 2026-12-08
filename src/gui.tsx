@@ -22,7 +22,8 @@ export default Plugin.define({
     }
     const toggleBoard = () => (board ? board.close() : openBoard())
 
-    const attention = () => store.tasks().filter((t) => t.status === "failed" || t.subStatus === "responding_to_feedback").length
+    // Counts tasks on every connected server; offline servers are left out.
+    const attention = store.attention
 
     ctx.add(TitlebarItem, (): TitlebarItem => ({
       id: "board",
@@ -53,6 +54,7 @@ export default Plugin.define({
       },
       get entries() {
         return [
+          { id: "workflow-server", title: "Server", keywords: "workflow machine remote" },
           { id: "workflow-implementation-prompt", title: "Implementation prompt", keywords: "workflow prompt" },
           { id: "workflow-feedback-prompt", title: "Feedback prompt", keywords: "workflow prompt review" },
           { id: "workflow-branch", title: "Branch name", keywords: "workflow worktree" },

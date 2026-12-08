@@ -15,6 +15,10 @@ export interface KV {
 
 const TASK_PREFIX = "task/"
 const SETTINGS_PREFIX = "settings/"
+const INSTANCE_KEY = "instance"
+
+/** The coordinator protocol this server speaks, reported by `ensureRunning`. */
+export const PROTOCOL_VERSION = 1
 
 export const taskKey = (taskID: string) => `${TASK_PREFIX}${taskID}`
 export const settingsKey = (projectID: string) => `${SETTINGS_PREFIX}${projectID}`
@@ -56,6 +60,15 @@ export class Store {
     if (parsed.success) return parsed.data
     this.warn(`Ignoring unreadable settings for ${projectID}: ${parsed.error.message}`)
     return {}
+  }
+
+  /** A random ID for this machine's coordinator, made once and kept. */
+  async instanceID(): Promise<string> {
+    const stored = await this.kv.get(INSTANCE_KEY)
+    if (typeof stored === "string" && stored) return stored
+    const id = crypto.randomUUID()
+    await this.kv.set(INSTANCE_KEY, id)
+    return id
   }
 
   saveSettings(projectID: string, settings: Settings) {

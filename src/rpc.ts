@@ -13,10 +13,20 @@ const ProjectRef = z.object({ projectID: z.string() })
 export const Workflow = Rpc.define({
   id: "opencode-workflow",
   methods: {
-    /** Wakes the coordinator's location and reports who is serving. */
+    /**
+     * Wakes the coordinator's location and reports who is serving. `protocolVersion` lets a GUI skip coordinators it
+     * can't talk to; `instanceID` is stable per machine, so a GUI can spot one server listed under two IDs.
+     */
     ensureRunning: {
       input: Empty,
-      output: z.object({ directory: z.string(), pid: z.number(), startedAt: z.number(), version: z.string() }),
+      output: z.object({
+        directory: z.string(),
+        pid: z.number(),
+        startedAt: z.number(),
+        version: z.string(),
+        protocolVersion: z.number(),
+        instanceID: z.string(),
+      }),
     },
     listTasks: {
       input: z.object({ projectID: z.string().optional() }),
