@@ -8,22 +8,9 @@
     "./rpc": "./src/rpc.ts",
     "./gui-experimental": "./dist/gui-experimental.cjs"
   },
-  "scripts": {
-    "build": "vite build",
-    "dev": "vite build --watch",
-    "test": "bun test",
-    "typecheck": "tsc"
-  },
   "dependencies": {
     "@opencode/plugin": "2.4.4",
     "zod": "^4"
-  },
-  "devDependencies": {
-    "@types/bun": "latest",
-    "solid-js": "1.9.17",
-    "typescript": "^5",
-    "vite": "^7",
-    "vite-plugin-solid": "^2.11.17"
   },
   "files": [
     "src",
