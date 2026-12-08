@@ -16,21 +16,23 @@ You give it an issue ID. It then:
 ## Requirements
 
 - OpenCode 2.4.4 or later, with OpenCode Desktop.
-- [Bun](https://bun.sh). `mise install` installs the pinned version.
 - The [GitHub CLI](https://cli.github.com), signed in (`gh auth status`). It must be on the `PATH` of your login shell.
 
 ## Install
 
+Install the plugin from the `release` branch. This adds it to your **global** config, `~/.config/opencode/opencode.jsonc`, which is the only config OpenCode Desktop loads GUI plugins from:
+
 ```sh
-bun install
-bun run build        # builds the Desktop GUI to dist/gui-experimental.cjs
+opencode plugin add github:mjswensen/opencode-workflow#release
 ```
 
-Add the plugin to your **global** config, `~/.config/opencode/opencode.jsonc`. OpenCode Desktop loads GUI plugins only from the global config. Also turn off idle unloading:
+The `release` branch holds the built plugin, including the Desktop GUI in `dist/`, which is gitignored on `main`. A GitHub Action (`.github/workflows/release.yml`) runs the checks, builds the plugin and updates `release` on every push to `main`. Because the config entry follows a branch, OpenCode checks for a newer build at startup and every 24 hours, installs it and reloads the plugin. Run `opencode plugin update` to update right away.
+
+Then turn off idle unloading in the same file:
 
 ```jsonc
 {
-  "plugins": [{ "package": "/absolute/path/to/opencode-workflow", "options": {} }],
+  "plugins": ["github:mjswensen/opencode-workflow#release"], // added by `opencode plugin add`
   "experimental": {
     // Required. The coordinator lives in the home-directory location, which has no sessions of its own
     // and would otherwise be unloaded after 60 idle minutes, stopping the PR polling.
@@ -97,6 +99,21 @@ On **Complete**, **Closed** or **Abandon**:
 3. The worktree is removed without force. A worktree with uncommitted or untracked files is **kept**, and the card shows a warning.
 
 ## Development
+
+You need [Bun](https://bun.sh). `mise install` installs the pinned version.
+
+To run a local checkout instead of the `release` build, build the GUI and point your global config at the checkout. Remove the `release` entry first so only one copy loads.
+
+```sh
+bun install
+bun run build      # builds the Desktop GUI to dist/gui-experimental.cjs
+```
+
+```jsonc
+{
+  "plugins": [{ "package": "/absolute/path/to/opencode-workflow", "options": {} }],
+}
+```
 
 ```sh
 bun test           # unit tests: status rules, poller, engine, lifecycle, storage, settings form
