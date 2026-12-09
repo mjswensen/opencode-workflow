@@ -4,8 +4,9 @@ import { Schema } from "effect"
 import { createEffect, createMemo, mapArray, onCleanup } from "solid-js"
 import { createStore, produce, reconcile, unwrap } from "solid-js/store"
 import { Workflow } from "../rpc.js"
-import type { Task } from "../schema.js"
-import { ATTENTION_LABELS, STATUS_LABELS, attentionOf, errorMessage, statusLabel } from "./labels.js"
+import { ENDED_STATUSES, type Task } from "../schema.js"
+import { inboxItems } from "./inbox.js"
+import { ATTENTION_LABELS, type Asking, STATUS_LABELS, attentionOf, errorMessage, statusLabel } from "./labels.js"
 import {
   attentionCount,
   chooseServers,
@@ -17,6 +18,8 @@ import {
 } from "./servers.js"
 
 type Ctx = Parameters<Plugin.Setup>[0]
+
+export type View = "board" | "inbox"
 
 /** A task as the board shows it: the server it was loaded from is the server it lives on. */
 export interface ServerTask {
@@ -42,6 +45,12 @@ export function createTaskStore(ctx: Ctx) {
   // The server the last new task went to, the default for the next one after the focused session's server.
   const lastServer = ctx.storage.store("new-task-server", {
     schema: Schema.Struct({ server: Schema.optional(Schema.String) }),
+    initial: {},
+  })
+
+  // The workflow window's view, kept between openings.
+  const viewStore = ctx.storage.store("view", {
+    schema: Schema.Struct({ view: Schema.optional(Schema.Literals(["board", "inbox"])) }),
     initial: {},
   })
 
@@ -220,11 +229,63 @@ export function createTaskStore(ctx: Ctx) {
       .sort((a, b) => a.task.createdAt - b.task.createdAt),
   )
 
+  // Open questions (forms) and permission prompts on each open task's sessions, from its server's synced data. Events
+  // keep that data current, but only from when this window connected, so each session's lists are fetched once per
+  // connection too. This runs whether or not the window is open: the inbox command and the title bar need it.
+  const synced = new WeakMap<object, Set<string>>()
+  const isOpen = (entry: ServerTask) => online(entry.server) && !ENDED_STATUSES.includes(entry.task.status)
+  createEffect(() => {
+    for (const entry of tasks()) {
+      const data = isOpen(entry) ? ctx.servers.get(entry.server)?.data : undefined
+      if (!data) continue
+      let seen = synced.get(data)
+      if (!seen) synced.set(data, (seen = new Set()))
+      for (const { id } of entry.task.sessions) {
+        if (seen.has(id)) continue
+        seen.add(id)
+        data.session.form.sync(id).catch(() => undefined)
+        data.session.permission.sync(id).catch(() => undefined)
+      }
+    }
+  })
+  // When this window first saw each task asking, to order the inbox. Kept while the same session asks the same way.
+  let askingSeen = new Map<string, Asking>()
+  const asking = createMemo(() => {
+    const result = new Map<string, Asking>()
+    for (const entry of tasks()) {
+      const data = isOpen(entry) ? ctx.servers.get(entry.server)?.data : undefined
+      if (!data) continue
+      // The latest session asking is the most relevant one to open.
+      for (const { id } of [...entry.task.sessions].reverse()) {
+        const permission = (data.session.permission.list(id)?.length ?? 0) > 0
+        const question = (data.session.form.list(id)?.length ?? 0) > 0
+        if (!permission && !question) continue
+        const kind = question ? "question" : "permission"
+        const previous = askingSeen.get(entry.key)
+        const since = previous?.sessionID === id && previous.kind === kind ? previous.since : Date.now()
+        result.set(entry.key, { sessionID: id, kind, since })
+        break
+      }
+    }
+    askingSeen = result
+    return result
+  })
+  /** Tasks that need the user on connected servers, most blocking first. */
+  const inbox = createMemo(() =>
+    inboxItems(
+      tasks().filter((entry) => online(entry.server)),
+      (entry) => asking().get(entry.key),
+    ),
+  )
+
   /** Servers whose tasks are on the board, in list order. */
   const servers = createMemo(() => ctx.servers.list().filter(shown))
 
   return {
     tasks,
+    /** The open question or permission prompt a task's sessions have, by `ServerTask.key`. */
+    asking: (key: string) => asking().get(key),
+    inbox,
     servers,
     /** Shown servers that are connected now, so they can take new tasks and settings. */
     available: () => servers().filter(online),
@@ -254,6 +315,10 @@ export function createTaskStore(ctx: Ctx) {
     attention: () => attentionCount(tasks().map((entry) => ({ task: entry.task, online: online(entry.server) }))),
     reload: () => Promise.all([...loads.keys()].map(load)),
     rpc: rpcOf,
+    view: {
+      get: (): View => viewStore.value?.view ?? "board",
+      set: (view: View) => viewStore.set({ view }),
+    },
     lastServer: {
       get: () => lastServer.value?.server,
       set: (server: string) => lastServer.set({ server }),

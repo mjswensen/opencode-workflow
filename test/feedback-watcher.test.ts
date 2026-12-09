@@ -31,7 +31,7 @@ describe("FeedbackWatcher", () => {
   test("flags a feedback session that goes idle without pushing", async () => {
     const { watcher, current } = await setup()
     await watcher.sessionChanged("ses_1", "idle")
-    expect(current().stalledFeedback).toEqual({ sessionID: "ses_1", headSha: "sha1" })
+    expect(current().stalledFeedback).toMatchObject({ sessionID: "ses_1", headSha: "sha1" })
     expect(isFeedbackStalled(current())).toBe(true)
   })
 
@@ -51,6 +51,18 @@ describe("FeedbackWatcher", () => {
     await move({ subStatus: "responding_to_feedback" })
     await watcher.sessionChanged("ses_1", "idle")
     expect(current().stalledFeedback).toBeUndefined()
+  })
+
+  test("keeps when the stop was first seen across rechecks", async () => {
+    const { coordinator, ports, current } = await setup()
+    let clock = 500
+    const watcher = new FeedbackWatcher(coordinator, ports, { now: () => clock })
+    await watcher.sessionChanged("ses_1", "idle")
+    expect(current().stalledFeedback?.at).toBe(500)
+    clock = 900
+    ports.activity.set("ses_1", "idle")
+    await watcher.sweep()
+    expect(current().stalledFeedback?.at).toBe(500)
   })
 
   test("clears the flag when the session is busy again", async () => {
@@ -82,7 +94,7 @@ describe("FeedbackWatcher", () => {
 
     ports.activity.set("ses_2", "idle")
     await watcher.sweep()
-    expect(current().stalledFeedback).toEqual({ sessionID: "ses_2", headSha: "sha1" })
+    expect(current().stalledFeedback).toMatchObject({ sessionID: "ses_2", headSha: "sha1" })
   })
 
   test("a session that never ran a turn hasn't stopped", async () => {
@@ -111,7 +123,7 @@ describe("FeedbackWatcher", () => {
       await fresh.sweep()
       return coordinator.getTask(taskID)!
     }
-    expect((await restart()).stalledFeedback).toEqual({ sessionID: "ses_1", headSha: "sha1" })
+    expect((await restart()).stalledFeedback).toMatchObject({ sessionID: "ses_1", headSha: "sha1" })
 
     // And a stored flag is dropped if the user prompted the session again meanwhile.
     await watcher.sessionChanged("ses_1", "idle")
@@ -125,7 +137,7 @@ describe("FeedbackWatcher", () => {
     await watcher.sessionChanged("ses_1", "idle")
     ports.failActivity = new Error("offline") as never
     await watcher.sweep()
-    expect(current().stalledFeedback).toEqual({ sessionID: "ses_1", headSha: "sha1" })
+    expect(current().stalledFeedback).toMatchObject({ sessionID: "ses_1", headSha: "sha1" })
   })
 })
 

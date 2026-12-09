@@ -69,6 +69,7 @@ export class Coordinator {
         projectDirectory: input.projectDirectory,
         issueID,
         status: "initializing",
+        statusSince: now,
         sessions: [],
         warnings: [],
         createdAt: now,
@@ -85,7 +86,9 @@ export class Coordinator {
       if (!current) throw new CoordinatorError("not_found", `Unknown task ${taskID}`, { taskID })
       const changed = { ...change(structuredClone(current)), id: current.id, updatedAt: current.updatedAt }
       if (JSON.stringify(changed) === JSON.stringify(current)) return current
-      return this.persist({ ...changed, updatedAt: this.now() }, current)
+      const now = this.now()
+      const moved = changed.status !== current.status || changed.subStatus !== current.subStatus
+      return this.persist({ ...changed, updatedAt: now, ...(moved ? { statusSince: now } : {}) }, current)
     })
   }
 

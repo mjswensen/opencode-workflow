@@ -93,6 +93,8 @@ export const Task = z.object({
   issueID: z.string(),
   status: Status,
   subStatus: SubStatus.optional(),
+  /** When the task entered its current status and sub-status. Missing on tasks stored before it was tracked. */
+  statusSince: z.number().optional(),
   worktreeDirectory: z.string().optional(),
   branch: z.string().optional(),
   pr: Pr.optional(),
@@ -106,7 +108,14 @@ export const Task = z.object({
    * The latest feedback session went idle without pushing: the PR head is still the one it started on. Only honored
    * while that session is still the latest for the current head (see `isFeedbackStalled`).
    */
-  stalledFeedback: z.object({ sessionID: z.string(), headSha: z.string() }).optional(),
+  stalledFeedback: z
+    .object({
+      sessionID: z.string(),
+      headSha: z.string(),
+      /** When the session was first seen stopped. */
+      at: z.number().optional(),
+    })
+    .optional(),
   /** Head SHA each hook last ran on; a hook runs at most once per PR head SHA. */
   hookShas: z.partialRecord(HookKey, z.string()).optional(),
   /** Progress of the Complete/Closed/Abandoned cleanup, so a restart resumes it. */

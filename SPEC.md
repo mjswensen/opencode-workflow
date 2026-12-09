@@ -201,13 +201,21 @@ The GUI part lives in `src/gui.tsx` and `src/gui/`. It's built with Vite to `dis
 - **Entry points:**
   - A `TitlebarItem` ("Workflow", or "Workflow (N need you)") toggles the board. It sits in the upper right with horizontal tabs, or in the sidebar footer with vertical tabs.
   - Palette commands **Workflow: Open board** and **Workflow: New task**.
+  - **Workflow: Next task that needs me** (default keybind `mod+shift+j`) opens the top inbox item's target across every project, or shows a "Nothing needs you right now" toast. If the target is the board, it opens the window on the Board view.
 - **Board container:** opened with `ctx.dialogs.open`.
   - The host supplies the backdrop, Escape handling, click-outside and a full-viewport, centered layer.
   - The board renders its own container at `100vw − 32px` by `100vh − 32px`, instead of `ui.Dialog`, whose largest size is 880×680.
   - It's styled with the app's `--v2-*` theme variables.
 - **Board layout:**
   - Columns: Initializing, Implementing, Draft, Refining, Ready to merge, and a collapsible **Done & failed** column for Complete, Closed, Failed and Abandoned.
-  - Header: a project filter, **New task**, Reload and Close.
+  - Header: a Board / Inbox view switcher, a project filter, **New task**, Reload and Close. The view is kept between openings (in the GUI's `ctx.storage`). The project filter applies to both views.
+- **Inbox view** (`src/gui/inbox.ts`, unit-tested): lists only the tasks that need the user, on connected servers. It groups them by how much they block: Asking, Failed, Feedback (Responding to feedback and stopped feedback sessions), Draft, Ready to merge. Within a group the oldest comes first, by when the task entered that state:
+  - Asking: when this window first saw the question or permission prompt. Forms and permission requests carry no timestamp.
+  - Stopped feedback: `stalledFeedback.at`.
+  - Everything else: `statusSince`, which the coordinator stamps whenever status or sub-status changes. Tasks stored before it existed fall back to `updatedAt`.
+  - Each row shows the project avatar, the server's name (when there are several), the issue ID, the PR title, and the next step (`nextStep`). It also has the card's ⋯ menu.
+  - Clicking a row opens its target: the session that's asking; the latest feedback session (preferring the current head's) for feedback; the PR for drafts and ready to merge; for Failed, the latest session, else the PR. With nothing to open, it switches to the Board view. Opening a session closes the window.
+  - With nothing to show: "Nothing needs you right now".
 - **New task:**
   - A server picker (`dialogs.select`), shown only when more than one server can take tasks. It defaults to the focused session's server if it can, then the last server used (kept in the GUI's `ctx.storage`), then the sidecar. A filtered project fixes the server and skips the picker.
   - A project picker (`dialogs.select`) lists that server's `project.list` and defaults to the filtered project or the focused session's project.
@@ -222,8 +230,8 @@ The GUI part lives in `src/gui.tsx` and `src/gui/`. It's built with Vite to `dis
   - the failure (expandable, with output)
   - any polling error and the last 3 warnings
   - session buttons, which open the session's tab and close the board
-- **Cards waiting on the user** get a colored border and tint from the `--v2-state-*` variables: Draft (info), Responding to feedback (warning), Ready to merge (success) and Failed (danger). A Responding to feedback card whose feedback session stopped without pushing is purple instead (`feedback_stalled`). A card whose sessions have an open question or permission prompt is orange (`--v2-orange-100`/`300`, or `1200`/`900` in the dark scheme) whatever its status; the card reads these from its server's synced data (`ctx.servers.get(server).data`) (`session.form` and `session.permission`), fetching each session's list once and then following events. `attentionOf` in `labels.ts` defines this set, and the notifications below use the same function, without the question case.
-- **Next step footer:** each card waiting on the user ends with a footer naming what to do next (`ATTENTION_LABELS` in `labels.ts`): answer the agent's question or permission request; fix the problem, then retry (Failed); review the draft and mark the PR ready for review (Draft); check that the feedback session fixes what the PR needs (Responding to feedback); check the reply of a feedback session that finished without pushing; merge the PR (Ready to merge). Offline cards show no footer, matching their color.
+- **Cards waiting on the user** get a colored border and tint from the `--v2-state-*` variables: Draft (info), Responding to feedback (warning), Ready to merge (success) and Failed (danger). A Responding to feedback card whose feedback session stopped without pushing is purple instead (`feedback_stalled`). A card whose sessions have an open question or permission prompt is orange (`--v2-orange-100`/`300`, or `1200`/`900` in the dark scheme) whatever its status. The window task store reads these from each server's synced data (`ctx.servers.get(server).data`, `session.form` and `session.permission`) for every open task, whether or not the window is open. It fetches each session's lists once per connection and then follows events. `attentionOf` in `labels.ts` defines this set, and the notifications below use the same function, without the question case.
+- **Next step footer:** each card waiting on the user ends with a footer naming what to do next. The text comes from `nextStep` in `labels.ts`, which the inbox shares: answer the question, or approve or deny the permission request, in the named session (for example "Feedback 1"); fix the problem, then retry (Failed); review the draft PR and mark it ready (Draft); check that the feedback session fixes what the PR needs (Responding to feedback); check the reply of a feedback session that finished without pushing; merge the PR (Ready to merge). Offline cards show no footer, matching their color.
 - **Card actions** (in a menu):
   - Check now
   - Retry (when the task has Failed)

@@ -44,14 +44,40 @@ export const attentionOf = (
   return undefined
 }
 
-/** The next step that unblocks a task, shown in the card's footer. */
+/** The next step that unblocks a task, when no particular session is known. Prefer `nextStep`. */
 export const ATTENTION_LABELS: Record<Attention, string> = {
   asking: "Answer the agent's question or permission request",
   failed: "Fix the problem, then retry",
-  review_draft: "Review the draft and mark the PR ready for review",
+  review_draft: "Review the draft PR and mark it ready",
   feedback: "Check that the feedback session fixes what the PR needs",
   feedback_stalled: "Feedback session finished without pushing a new commit: check its reply",
   merge: "Merge the PR",
+}
+
+/** Which of a task's sessions has an open question or permission prompt, and since when this window saw it. */
+export interface Asking {
+  sessionID: string
+  kind: "question" | "permission"
+  since: number
+}
+
+/** A session's name on the card's buttons: "Implement", or "Feedback N" by its place in the task's sessions. */
+export const sessionLabel = (task: Pick<Task, "sessions">, sessionID: string) => {
+  const index = task.sessions.findIndex((s) => s.id === sessionID)
+  const session = task.sessions[index]
+  if (!session) return "agent"
+  return session.kind === "implement" ? "Implement" : `Feedback ${index}`
+}
+
+/** The next step, as the card's footer and the inbox show it: one wording for both. */
+export function nextStep(reason: Attention, task: Pick<Task, "sessions">, asking?: Pick<Asking, "sessionID" | "kind">) {
+  if (reason === "asking" && asking) {
+    const label = sessionLabel(task, asking.sessionID)
+    return asking.kind === "permission"
+      ? `Approve or deny the permission request in the ${label} session`
+      : `Answer the question in the ${label} session`
+  }
+  return ATTENTION_LABELS[reason]
 }
 
 /** Board columns, left to right. The last one collects every task that is finished or needs restarting. */

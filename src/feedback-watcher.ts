@@ -17,8 +17,12 @@ export class FeedbackWatcher {
   constructor(
     private readonly coordinator: Coordinator,
     private readonly ports: Pick<Ports, "sessionActivity">,
-    private readonly options: { log?: (message: string) => void } = {},
+    private readonly options: { log?: (message: string) => void; now?: () => number } = {},
   ) {}
+
+  private now() {
+    return (this.options.now ?? Date.now)()
+  }
 
   start(sweepMs = SWEEP_MS) {
     this.timer ??= setInterval(() => void this.sweep(), sweepMs)
@@ -83,7 +87,10 @@ export class FeedbackWatcher {
     await this.coordinator.updateTask(taskID, (t) => {
       // The task may have moved on while OpenCode was answering; the next update checks again.
       if (stalled && (!respondingToFeedback(t) || currentFeedbackSession(t)?.id !== stalled.sessionID)) return t
-      return { ...t, stalledFeedback: stalled }
+      if (!stalled) return { ...t, stalledFeedback: undefined }
+      // Still the same stop: keep when it was first seen.
+      const same = t.stalledFeedback?.sessionID === stalled.sessionID && t.stalledFeedback.headSha === stalled.headSha
+      return { ...t, stalledFeedback: { ...stalled, at: same ? t.stalledFeedback?.at : this.now() } }
     })
   }
 }
