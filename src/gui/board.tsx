@@ -17,7 +17,7 @@ import type { ServerTask, TaskStore } from "./tasks.js"
 type Ctx = Parameters<Plugin.Setup>[0]
 
 export interface ProjectOption {
-  /** `${server}\n${id}`: project IDs are per machine. */
+  /** `serverKey(server, id)`: project IDs are per machine. */
   key: string
   server: string
   id: string
