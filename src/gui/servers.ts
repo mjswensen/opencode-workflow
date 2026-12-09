@@ -14,8 +14,12 @@ export const supportsProtocol = (version: unknown): version is number =>
 /** The app's own server. */
 export const SIDECAR = "sidecar"
 
-/** Tasks and projects are keyed by server and ID: the same ID can exist on two machines. */
-export const serverKey = (serverID: string, id: string) => `${serverID}\n${id}`
+/**
+ * Tasks and projects are keyed by server and ID: the same ID can exist on two machines. Both parts are encoded so the
+ * key is safe as a `Ui.Select` value: the host's select finds options with `[data-key="…"]`, and a newline, quote or
+ * backslash there throws, which closes the dialog the select is in.
+ */
+export const serverKey = (serverID: string, id: string) => `${encodeURIComponent(serverID)}:${encodeURIComponent(id)}`
 
 /** A typed RPC error (`{ type, message }`) rather than a transport failure. A server without the plugin answers with one. */
 export const isRpcError = (error: unknown): error is { type: string; message: string } =>

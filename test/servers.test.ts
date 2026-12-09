@@ -22,7 +22,21 @@ const server = (id: string, instanceID: string, extra: { builtin?: boolean; loca
 describe("serverKey", () => {
   test("keeps the same task ID on two servers apart", () => {
     expect(serverKey("sidecar", "p/ENG-1/1")).not.toBe(serverKey("http://box:4096", "p/ENG-1/1"))
-    expect(serverKey("sidecar", "p/ENG-1/1")).toBe("sidecar\np/ENG-1/1")
+  })
+
+  test("doesn't let a separator in one part make two keys equal", () => {
+    expect(serverKey("a:b", "c")).not.toBe(serverKey("a", "b:c"))
+  })
+
+  // The host's select finds options with `[data-key="${value}"]`; these characters make that selector throw.
+  test("is safe inside a quoted CSS attribute selector", () => {
+    for (const key of [
+      serverKey("sidecar", "prj_1"),
+      serverKey("http://box:4096", "p/ENG-1/1"),
+      serverKey('we"ird\\server\n', 'id"\n\\'),
+    ]) {
+      expect(key).not.toMatch(/["\\\n\r]/)
+    }
   })
 })
 
