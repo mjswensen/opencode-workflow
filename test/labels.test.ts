@@ -1,5 +1,29 @@
 import { describe, expect, test } from "bun:test"
-import { ATTENTION_LABELS, type Attention, attentionOf, projectAvatar } from "../src/gui/labels.js"
+import { ATTENTION_LABELS, type Attention, attentionOf, projectAvatar, projectFilterOptions } from "../src/gui/labels.js"
+
+describe("projectFilterOptions", () => {
+  const projects = [
+    { key: "s:api", name: "api", server: "s" },
+    { key: "s:web", name: "web", server: "s" },
+    { key: "s:docs", name: "docs", server: "s" },
+    { key: "b:zeta", name: "zeta", server: "b" },
+  ]
+
+  test("lists projects with tasks first, each group by name, with counts", () => {
+    expect(projectFilterOptions(projects, ["s:web", "b:zeta", "s:web"])).toEqual([
+      { value: "s:web", label: "web (2)" },
+      { value: "b:zeta", label: "zeta (1)" },
+      { value: "s:api", label: "api" },
+      { value: "s:docs", label: "docs" },
+    ])
+  })
+
+  test("names the server when there are several", () => {
+    expect(projectFilterOptions(projects.slice(3), ["b:zeta"], (s) => (s === "b" ? "box" : s))).toEqual([
+      { value: "b:zeta", label: "zeta · box (1)" },
+    ])
+  })
+})
 
 describe("projectAvatar", () => {
   test("prefers the user's chosen image, then the discovered one", () => {

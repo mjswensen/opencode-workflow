@@ -64,6 +64,25 @@ export const COLUMNS: { id: string; title: string; statuses: Status[]; collapsib
   { id: "ended", title: "Done & failed", statuses: ["complete", "closed", "failed", "abandoned"], collapsible: true },
 ]
 
+/**
+ * The project filter's choices: projects with tasks on the board first, then the rest, each group by name. A project
+ * with tasks shows how many (every column counts, whatever the filter). `Ui.Select` labels are plain text, so the
+ * count is appended to the name.
+ */
+export function projectFilterOptions(
+  projects: readonly { key: string; name: string; server: string }[],
+  taskProjectKeys: readonly string[],
+  serverName?: (server: string) => string,
+): { value: string; label: string }[] {
+  const counts = new Map<string, number>()
+  for (const key of taskProjectKeys) counts.set(key, (counts.get(key) ?? 0) + 1)
+  const name = (p: { name: string; server: string }) => (serverName ? `${p.name} · ${serverName(p.server)}` : p.name)
+  return projects
+    .map((p) => ({ key: p.key, name: name(p), count: counts.get(p.key) ?? 0 }))
+    .sort((a, b) => Number(b.count > 0) - Number(a.count > 0) || a.name.localeCompare(b.name))
+    .map((p) => ({ value: p.key, label: p.count ? `${p.name} (${p.count})` : p.name }))
+}
+
 export const projectName = (directory: string) => directory.split("/").filter(Boolean).at(-1) ?? directory
 
 /** A project's `icon` as `client.project.list` returns it. */

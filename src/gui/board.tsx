@@ -7,6 +7,7 @@ import {
   errorMessage,
   HOOK_LABELS,
   projectAvatar,
+  projectFilterOptions,
   projectName,
   type ProjectIcon,
   SUB_STATUS_LABELS,
@@ -150,10 +151,11 @@ export function Board(props: { ctx: Ctx; store: TaskStore; close: () => void }) 
             onChange={setProjectFilter}
             options={[
               { value: "all", label: "All projects" },
-              ...(projects() ?? []).map((p) => ({
-                value: p.key,
-                label: multiServer() ? `${p.name} · ${store.serverName(p.server)}` : p.name,
-              })),
+              ...projectFilterOptions(
+                projects() ?? [],
+                store.tasks().map((entry) => serverKey(entry.server, entry.task.projectID)),
+                multiServer() ? store.serverName : undefined,
+              ),
             ]}
           />
           <ui.Button
