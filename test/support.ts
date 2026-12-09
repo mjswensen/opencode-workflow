@@ -50,6 +50,7 @@ export function pr(overrides: Partial<PrSnapshot> = {}): PrSnapshot {
   return {
     number: 7,
     url: "https://github.com/o/r/pull/7",
+    title: "Add the thing",
     state: "OPEN",
     isDraft: false,
     headSha: "abc",

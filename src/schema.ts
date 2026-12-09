@@ -80,6 +80,8 @@ export const TaskError = z.object({
 export const Pr = z.object({
   number: z.number().int(),
   url: z.string(),
+  /** Refreshed on every poll, since titles get edited. Missing on tasks stored before titles were tracked. */
+  title: z.string().optional(),
   headSha: z.string().optional(),
 })
 

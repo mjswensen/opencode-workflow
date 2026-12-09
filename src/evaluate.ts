@@ -6,6 +6,7 @@ export type CheckState = "pending" | "passing" | "failing"
 export interface PrSnapshot {
   number: number
   url: string
+  title: string
   state: "OPEN" | "MERGED" | "CLOSED"
   isDraft: boolean
   headSha: string

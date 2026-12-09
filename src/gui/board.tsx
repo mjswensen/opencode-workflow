@@ -389,6 +389,14 @@ function Card(props: {
         />
       </div>
 
+      <Show when={task().pr?.title}>
+        {(title) => (
+          <p class="ocwf-title" title={title()}>
+            {title()}
+          </p>
+        )}
+      </Show>
+
       <Show when={task().status !== "refining" ? undefined : task().subStatus}>
         {(sub) => (
           <span class="ocwf-chip" data-sub={sub()}>
