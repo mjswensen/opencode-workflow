@@ -95,6 +95,19 @@ describe("Poller", () => {
     ])
   })
 
+  test("keeps the PR title current", async () => {
+    const { github, poller, advance, current } = await setup()
+    github.branches.set("/wt/ENG-1", "b")
+    github.prs.set("b", [pr({ title: "First title" })])
+    await poller.tick()
+    expect(current().pr?.title).toBe("First title")
+
+    github.prs.set("b", [pr({ title: "Edited title" })])
+    advance(60)
+    await poller.tick()
+    expect(current().pr?.title).toBe("Edited title")
+  })
+
   test("respects the normal and CI intervals", async () => {
     const { coordinator, github, poller, advance } = await setup()
     await coordinator.saveSettings("p1", { pollIntervalSeconds: 120, ciPollIntervalSeconds: 10 })

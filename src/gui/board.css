@@ -135,6 +135,11 @@
   --ocwf-attention-bg: var(--v2-state-bg-warning);
   --ocwf-attention-border: var(--v2-state-border-warning);
 }
+/* Purple, so a stopped feedback session doesn't read as the amber "working on feedback" card. */
+.ocwf-card[data-attention="feedback_stalled"] {
+  --ocwf-attention-bg: color-mix(in srgb, var(--v2-avatar-bg-purple) 14%, transparent);
+  --ocwf-attention-border: var(--v2-avatar-bg-purple);
+}
 .ocwf-card[data-attention="merge"] {
   --ocwf-attention-bg: var(--v2-state-bg-success);
   --ocwf-attention-border: var(--v2-state-border-success);
@@ -158,6 +163,26 @@
 }
 .ocwf-issue {
   font-size: 13px;
+}
+/* The next step a person should take, on cards waiting on the user. */
+.ocwf-next {
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px solid var(--ocwf-attention-border);
+  font-size: 12px;
+  font-weight: 530;
+}
+/* The PR's title, clamped to two lines; the full title is in the tooltip. */
+.ocwf-title {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
 }
 .ocwf-spacer {
   flex: 1;

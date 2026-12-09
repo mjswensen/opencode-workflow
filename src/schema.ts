@@ -80,6 +80,8 @@ export const TaskError = z.object({
 export const Pr = z.object({
   number: z.number().int(),
   url: z.string(),
+  /** Refreshed on every poll, since titles get edited. Missing on tasks stored before titles were tracked. */
+  title: z.string().optional(),
   headSha: z.string().optional(),
 })
 
@@ -100,6 +102,11 @@ export const Task = z.object({
   pollError: z.string().optional(),
   sessions: z.array(TaskSession),
   lastFeedbackSha: z.string().optional(),
+  /**
+   * The latest feedback session went idle without pushing: the PR head is still the one it started on. Only honored
+   * while that session is still the latest for the current head (see `isFeedbackStalled`).
+   */
+  stalledFeedback: z.object({ sessionID: z.string(), headSha: z.string() }).optional(),
   /** Head SHA each hook last ran on; a hook runs at most once per PR head SHA. */
   hookShas: z.partialRecord(HookKey, z.string()).optional(),
   /** Progress of the Complete/Closed/Abandoned cleanup, so a restart resumes it. */

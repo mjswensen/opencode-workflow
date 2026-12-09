@@ -14,7 +14,7 @@ query($owner: String!, $name: String!, $branch: String!) {
   repository(owner: $owner, name: $name) {
     pullRequests(headRefName: $branch, first: 5, orderBy: { field: UPDATED_AT, direction: DESC }) {
       nodes {
-        number url state isDraft headRefOid createdAt mergeable reviewDecision
+        number url title state isDraft headRefOid createdAt mergeable reviewDecision
         latestOpinionatedReviews(first: 50) { nodes { state } }
         reviewThreads(first: 100) { nodes { isResolved } }
         commits(last: 1) {
@@ -67,6 +67,7 @@ export function parsePullRequests(response: unknown): PrSnapshot[] {
     return {
       number: pr.number,
       url: pr.url,
+      title: typeof pr.title === "string" ? pr.title : "",
       state: pr.state,
       isDraft: Boolean(pr.isDraft),
       headSha: pr.headRefOid,

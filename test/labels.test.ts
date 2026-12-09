@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { attentionOf, projectAvatar } from "../src/gui/labels.js"
+import { ATTENTION_LABELS, type Attention, attentionOf, projectAvatar } from "../src/gui/labels.js"
 
 describe("projectAvatar", () => {
   test("prefers the user's chosen image, then the discovered one", () => {
@@ -40,5 +40,24 @@ describe("attentionOf", () => {
     expect(attentionOf({ status: "draft" }, true)).toBe("asking")
     expect(attentionOf({ status: "refining", subStatus: "responding_to_feedback" }, true)).toBe("asking")
     expect(attentionOf({ status: "draft" }, false)).toBe("review_draft")
+  })
+
+  test("a feedback session that stopped without pushing is its own reason, below an open question", () => {
+    const stalled = {
+      status: "refining" as const,
+      subStatus: "responding_to_feedback" as const,
+      pr: { number: 1, url: "u", headSha: "sha1" },
+      sessions: [{ id: "ses_1", kind: "feedback" as const, headSha: "sha1", createdAt: 1 }],
+      stalledFeedback: { sessionID: "ses_1", headSha: "sha1" },
+    }
+    expect(attentionOf(stalled)).toBe("feedback_stalled")
+    expect(attentionOf(stalled, true)).toBe("asking")
+    expect(attentionOf({ ...stalled, pr: { ...stalled.pr, headSha: "sha2" } })).toBe("feedback")
+    expect(attentionOf({ ...stalled, stalledFeedback: undefined })).toBe("feedback")
+  })
+
+  test("every reason has a next-step label", () => {
+    const reasons: Attention[] = ["asking", "failed", "review_draft", "feedback", "feedback_stalled", "merge"]
+    for (const reason of reasons) expect(ATTENTION_LABELS[reason]).toBeTruthy()
   })
 })

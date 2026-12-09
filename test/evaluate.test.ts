@@ -117,6 +117,7 @@ describe("GitHub parsing", () => {
               {
                 number: 9,
                 url: "u",
+                title: "Show the PR title on task cards",
                 state: "OPEN",
                 isDraft: false,
                 headRefOid: "sha",
@@ -152,6 +153,7 @@ describe("GitHub parsing", () => {
     })
     expect(snapshot).toMatchObject({
       number: 9,
+      title: "Show the PR title on task cards",
       headSha: "sha",
       createdAt: Date.parse("2026-12-04T00:00:00Z"),
       reviewStates: ["APPROVED"],
@@ -166,7 +168,7 @@ describe("GitHub parsing", () => {
     const [snapshot] = parsePullRequests({
       data: { repository: { pullRequests: { nodes: [{ number: 1, state: "OPEN", commits: { nodes: [] } }] } } },
     })
-    expect(snapshot).toMatchObject({ pendingChecks: 0, failingChecks: 0, checks: [] })
+    expect(snapshot).toMatchObject({ title: "", pendingChecks: 0, failingChecks: 0, checks: [] })
   })
 
   test("rejects unexpected responses", () => {

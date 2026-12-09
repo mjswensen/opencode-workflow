@@ -83,7 +83,7 @@ export class Poller {
       const result = evaluate(pr)
       patch = {
         branch,
-        pr: pr && { number: pr.number, url: pr.url, headSha: pr.headSha },
+        pr: pr && { number: pr.number, url: pr.url, title: pr.title || undefined, headSha: pr.headSha },
         status: result.status,
         subStatus: result.subStatus,
         feedback: result.feedback.length ? result.feedback : undefined,
