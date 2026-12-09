@@ -1,7 +1,7 @@
 import { Coordinator } from "../src/coordinator.js"
 import type { PrSnapshot } from "../src/evaluate.js"
 import type { ExecOptions, ExecResult } from "../src/exec.js"
-import { PortError, type Ports } from "../src/ports.js"
+import { PortError, type Ports, type SessionActivity } from "../src/ports.js"
 import type { Task } from "../src/schema.js"
 import { type KV, Store } from "../src/store.js"
 
@@ -128,6 +128,13 @@ export class FakePorts implements Ports {
   }
   async archiveSession(sessionID: string) {
     this.archived.add(sessionID)
+  }
+  /** Each session's activity; sessions not listed are busy, as a freshly prompted one is. */
+  activity = new Map<string, SessionActivity>()
+  failActivity?: PortError
+  async sessionActivity(sessionID: string): Promise<SessionActivity> {
+    if (this.failActivity) throw this.failActivity
+    return this.activity.get(sessionID) ?? "busy"
   }
   scripts: { command: string; cwd: string; env: Record<string, string> }[] = []
   scriptResult: Partial<ExecResult> = {}

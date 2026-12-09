@@ -2,6 +2,7 @@ import { homedir } from "node:os"
 import { Plugin } from "@opencode/plugin"
 import { Coordinator, CoordinatorError } from "./coordinator.js"
 import { Engine } from "./engine.js"
+import { FeedbackWatcher } from "./feedback-watcher.js"
 import { Lifecycle } from "./lifecycle.js"
 import { makeGitHub } from "./github.js"
 import { Poller } from "./poller.js"
@@ -33,6 +34,23 @@ async function declared<T, E extends string>(
   }
 }
 
+/**
+ * Forwards session status events to the watcher so a stopped feedback session is flagged right away. If the stream
+ * ends or fails, the watcher's sweep still catches every change, only later.
+ */
+async function watchSessions(ctx: Plugin.Context, watcher: FeedbackWatcher, signal: AbortSignal) {
+  try {
+    for await (const event of ctx.event.subscribe({ types: ["session.status", "session.idle"], signal })) {
+      if (event.type === "session.idle") void watcher.sessionChanged(event.data.sessionID, "idle")
+      else if (event.type === "session.status") {
+        void watcher.sessionChanged(event.data.sessionID, event.data.status.type === "idle" ? "idle" : "busy")
+      }
+    }
+  } catch (error) {
+    if (!signal.aborted) log(`session events stopped: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
 export default Plugin.define({
   id: PLUGIN_ID,
   async setup(ctx) {
@@ -56,6 +74,8 @@ export default Plugin.define({
     const engine = new Engine(coordinator, ports, log)
     const lifecycle = new Lifecycle(coordinator, ports, { log, isInitializing: (id) => engine.isRunning(id) })
     const poller = new Poller(coordinator, makeGitHub(), { log })
+    const feedbackWatcher = new FeedbackWatcher(coordinator, ports, { log })
+    const events = new AbortController()
 
     const registration = await ctx.rpc.register(Workflow, {
       ensureRunning: async () => ({
@@ -122,6 +142,7 @@ export default Plugin.define({
 
     emitTaskUpdated = async (task, previous) => {
       lifecycle.notify(task, previous)
+      feedbackWatcher.taskUpdated(task)
       await registration.events.emit("taskUpdated", { task, ...(previous ? { previousStatus: previous.status } : {}) })
     }
 
@@ -132,9 +153,13 @@ export default Plugin.define({
     await engine.recover()
     lifecycle.resume()
     poller.start()
+    feedbackWatcher.start()
+    void watchSessions(ctx, feedbackWatcher, events.signal)
     log(`coordinator ready in ${ctx.location.directory} with ${coordinator.listTasks().length} task(s)`)
     return () => {
       poller.stop()
+      feedbackWatcher.stop()
+      events.abort()
       coordinator.dispose()
       log("coordinator stopped")
     }

@@ -135,6 +135,11 @@
   --ocwf-attention-bg: var(--v2-state-bg-warning);
   --ocwf-attention-border: var(--v2-state-border-warning);
 }
+/* Purple, so a stopped feedback session doesn't read as the amber "working on feedback" card. */
+.ocwf-card[data-attention="feedback_stalled"] {
+  --ocwf-attention-bg: color-mix(in srgb, var(--v2-avatar-bg-purple) 14%, transparent);
+  --ocwf-attention-border: var(--v2-avatar-bg-purple);
+}
 .ocwf-card[data-attention="merge"] {
   --ocwf-attention-bg: var(--v2-state-bg-success);
   --ocwf-attention-border: var(--v2-state-border-success);

@@ -2,10 +2,10 @@ import type { Plugin } from "@opencode/plugin/gui"
 import { createKeyed } from "@opencode/plugin/gui"
 import { Schema } from "effect"
 import { createEffect, createMemo, mapArray, onCleanup } from "solid-js"
-import { createStore, produce, reconcile } from "solid-js/store"
+import { createStore, produce, reconcile, unwrap } from "solid-js/store"
 import { Workflow } from "../rpc.js"
 import type { Task } from "../schema.js"
-import { STATUS_LABELS, attentionOf, errorMessage, statusLabel } from "./labels.js"
+import { ATTENTION_LABELS, STATUS_LABELS, attentionOf, errorMessage, statusLabel } from "./labels.js"
 import {
   attentionCount,
   chooseServers,
@@ -75,7 +75,9 @@ export function createTaskStore(ctx: Ctx) {
 
   const apply = (serverID: string, task: Task) => {
     const key = serverKey(serverID, task.id)
-    const previous = entries[key]?.task
+    // A plain copy: reconcile updates the stored task in place, so a store reference would already show the new values.
+    const stored = entries[key]?.task
+    const previous = stored && (structuredClone(unwrap(stored)) as Task)
     const known = new Set(previous?.sessions.map((s) => s.id))
     const started = task.sessions.filter((s) => !known.has(s.id))
     if (entries[key]) setEntries(key, "task", reconcile(task))
@@ -95,7 +97,17 @@ export function createTaskStore(ctx: Ctx) {
         description: task.status === "failed" ? task.error?.message : undefined,
       })
     }
-    if ((statusChanged || subStatusChanged) && attentionOf(task)) {
+    const reason = attentionOf(task)
+    // A stopped feedback session doesn't change the status, so it notifies when it starts.
+    const stalledNow = reason === "feedback_stalled" && attentionOf(previous) !== "feedback_stalled"
+    if (stalledNow) {
+      void ctx.attention.notify({
+        title: `${task.issueID}: Feedback session stopped`,
+        message: ATTENTION_LABELS.feedback_stalled,
+        variant: "default",
+        id: `${serverID}:${task.id}:feedback_stalled:${task.stalledFeedback?.sessionID ?? ""}:${task.updatedAt}`,
+      })
+    } else if ((statusChanged || subStatusChanged) && reason) {
       void ctx.attention.notify({
         title: `${task.issueID}: ${statusLabel(task)}`,
         message: task.feedback?.join("; ") ?? task.error?.message,

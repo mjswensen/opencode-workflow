@@ -1,3 +1,4 @@
+import { isFeedbackStalled } from "../feedback.js"
 import type { HookKey, Status, SubStatus, Task } from "../schema.js"
 
 export const STATUS_LABELS: Record<Status, string> = {
@@ -27,13 +28,18 @@ export const statusLabel = (task: Pick<Task, "status" | "subStatus">) =>
  * Why a task is waiting on the user, if it is. Colors the card, and every reason except `asking` raises a system
  * notification. `asking` (one of the task's sessions has an open question or permission prompt) wins over the status.
  */
-export type Attention = "asking" | "failed" | "review_draft" | "feedback" | "merge"
+export type Attention = "asking" | "failed" | "review_draft" | "feedback" | "feedback_stalled" | "merge"
 
-export const attentionOf = (task: Pick<Task, "status" | "subStatus">, asking = false): Attention | undefined => {
+/** `feedback_stalled`: the current feedback session went idle without pushing a new commit. */
+export const attentionOf = (
+  task: Pick<Task, "status" | "subStatus"> & Partial<Pick<Task, "pr" | "sessions" | "stalledFeedback">>,
+  asking = false,
+): Attention | undefined => {
   if (asking) return "asking"
   if (task.status === "failed") return "failed"
   if (task.status === "draft") return "review_draft"
   if (task.status === "ready_to_merge") return "merge"
+  if (isFeedbackStalled(task)) return "feedback_stalled"
   if (task.status === "refining" && task.subStatus === "responding_to_feedback") return "feedback"
   return undefined
 }
@@ -44,6 +50,7 @@ export const ATTENTION_LABELS: Record<Attention, string> = {
   failed: "Fix the problem, then retry",
   review_draft: "Review the draft and mark the PR ready for review",
   feedback: "Check that the feedback session fixes what the PR needs",
+  feedback_stalled: "Feedback session finished without pushing a new commit: check its reply",
   merge: "Merge the PR",
 }
 

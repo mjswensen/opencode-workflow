@@ -25,8 +25,21 @@ export interface Ports {
   /** IDs of unarchived sessions whose location is `directory`. */
   listOpenSessions(directory: string): Promise<string[]>
   archiveSession(sessionID: string): Promise<void>
+  /** Whether a session is working, idle after finishing a turn, or has never run one. */
+  sessionActivity(sessionID: string): Promise<SessionActivity>
   /** Runs a user hook script through the login shell. */
   runScript(options: ExecOptions): Promise<ExecResult>
+}
+
+export type SessionActivity = "busy" | "idle" | "new"
+
+/**
+ * Reads a session's activity from its timestamps: `busy` is the start of the latest execution and `idle` the end of
+ * the latest completed one, so the session is working while `busy` is newer than `idle`.
+ */
+export function activityOf(time: { busy?: number; idle?: number }): SessionActivity {
+  if (time.idle === undefined) return time.busy === undefined ? "new" : "busy"
+  return time.busy !== undefined && time.busy > time.idle ? "busy" : "idle"
 }
 
 /** A failure with captured process output, for display on the Failed card. */
@@ -126,6 +139,14 @@ export function makePorts(ctx: Context, exec: Exec = execLoginShell): Ports {
     async archiveSession(sessionID) {
       try {
         await ctx.session.update({ sessionID, archived: true })
+      } catch (error) {
+        throw fromOpenCode(error)
+      }
+    },
+    async sessionActivity(sessionID) {
+      try {
+        const session = await ctx.session.get({ sessionID })
+        return activityOf(session.time)
       } catch (error) {
         throw fromOpenCode(error)
       }
