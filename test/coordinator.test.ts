@@ -75,6 +75,18 @@ describe("updateTask", () => {
     expect("error" in coordinator.getTask(task.id)!).toBe(false)
   })
 
+  test("records when the task entered its status and sub-status", async () => {
+    const { coordinator } = setup()
+    const task = await coordinator.createTask(input)
+    expect(task.statusSince).toBe(task.createdAt)
+    const refining = await coordinator.updateTask(task.id, (t) => ({ ...t, status: "refining", subStatus: "awaiting_ci" }))
+    expect(refining.statusSince).toBe(refining.updatedAt)
+    const warned = await coordinator.updateTask(task.id, (t) => ({ ...t, warnings: ["w"] }))
+    expect(warned.statusSince).toBe(refining.statusSince) // other changes keep it
+    const sub = await coordinator.updateTask(task.id, (t) => ({ ...t, subStatus: "responding_to_feedback" }))
+    expect(sub.statusSince).toBe(sub.updatedAt)
+  })
+
   test("fails for unknown tasks", async () => {
     const { coordinator } = setup()
     expect((await rejection(coordinator.updateTask("nope", (t) => t))).type).toBe("not_found")

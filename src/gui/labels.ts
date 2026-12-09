@@ -44,14 +44,40 @@ export const attentionOf = (
   return undefined
 }
 
-/** The next step that unblocks a task, shown in the card's footer. */
+/** The next step that unblocks a task, when no particular session is known. Prefer `nextStep`. */
 export const ATTENTION_LABELS: Record<Attention, string> = {
   asking: "Answer the agent's question or permission request",
   failed: "Fix the problem, then retry",
-  review_draft: "Review the draft and mark the PR ready for review",
+  review_draft: "Review the draft PR and mark it ready",
   feedback: "Check that the feedback session fixes what the PR needs",
   feedback_stalled: "Feedback session finished without pushing a new commit: check its reply",
   merge: "Merge the PR",
+}
+
+/** Which of a task's sessions has an open question or permission prompt, and since when this window saw it. */
+export interface Asking {
+  sessionID: string
+  kind: "question" | "permission"
+  since: number
+}
+
+/** A session's name on the card's buttons: "Implement", or "Feedback N" by its place in the task's sessions. */
+export const sessionLabel = (task: Pick<Task, "sessions">, sessionID: string) => {
+  const index = task.sessions.findIndex((s) => s.id === sessionID)
+  const session = task.sessions[index]
+  if (!session) return "agent"
+  return session.kind === "implement" ? "Implement" : `Feedback ${index}`
+}
+
+/** The next step, as the card's footer and the inbox show it: one wording for both. */
+export function nextStep(reason: Attention, task: Pick<Task, "sessions">, asking?: Pick<Asking, "sessionID" | "kind">) {
+  if (reason === "asking" && asking) {
+    const label = sessionLabel(task, asking.sessionID)
+    return asking.kind === "permission"
+      ? `Approve or deny the permission request in the ${label} session`
+      : `Answer the question in the ${label} session`
+  }
+  return ATTENTION_LABELS[reason]
 }
 
 /** Board columns, left to right. The last one collects every task that is finished or needs restarting. */
@@ -63,6 +89,25 @@ export const COLUMNS: { id: string; title: string; statuses: Status[]; collapsib
   { id: "ready_to_merge", title: "Ready to merge", statuses: ["ready_to_merge"] },
   { id: "ended", title: "Done & failed", statuses: ["complete", "closed", "failed", "abandoned"], collapsible: true },
 ]
+
+/**
+ * The project filter's choices: projects with tasks on the board first, then the rest, each group by name. A project
+ * with tasks shows how many (every column counts, whatever the filter). `Ui.Select` labels are plain text, so the
+ * count is appended to the name.
+ */
+export function projectFilterOptions(
+  projects: readonly { key: string; name: string; server: string }[],
+  taskProjectKeys: readonly string[],
+  serverName?: (server: string) => string,
+): { value: string; label: string }[] {
+  const counts = new Map<string, number>()
+  for (const key of taskProjectKeys) counts.set(key, (counts.get(key) ?? 0) + 1)
+  const name = (p: { name: string; server: string }) => (serverName ? `${p.name} · ${serverName(p.server)}` : p.name)
+  return projects
+    .map((p) => ({ key: p.key, name: name(p), count: counts.get(p.key) ?? 0 }))
+    .sort((a, b) => Number(b.count > 0) - Number(a.count > 0) || a.name.localeCompare(b.name))
+    .map((p) => ({ value: p.key, label: p.count ? `${p.name} (${p.count})` : p.name }))
+}
 
 export const projectName = (directory: string) => directory.split("/").filter(Boolean).at(-1) ?? directory
 

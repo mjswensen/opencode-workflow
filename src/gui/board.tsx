@@ -1,14 +1,18 @@
 import type { Plugin } from "@opencode/plugin/gui"
 import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js"
+import { ENDED_STATUSES } from "../schema.js"
+import { INBOX_GROUPS, type InboxItem, type InboxTarget } from "./inbox.js"
 import {
-  ATTENTION_LABELS,
   attentionOf,
+  nextStep,
   COLUMNS,
   errorMessage,
   HOOK_LABELS,
   projectAvatar,
+  projectFilterOptions,
   projectName,
   type ProjectIcon,
+  sessionLabel,
   SUB_STATUS_LABELS,
   STATUS_LABELS,
 } from "./labels.js"
@@ -138,22 +142,37 @@ export function Board(props: { ctx: Ctx; store: TaskStore; close: () => void }) 
     return { name: project?.name ?? projectName(entry.task.projectDirectory), icon: project?.icon }
   }
   const filtered = () => projectsByKey().get(projectFilter())
+  const inbox = createMemo(() =>
+    store
+      .inbox()
+      .filter((item) => projectFilter() === "all" || serverKey(item.entry.server, item.entry.task.projectID) === projectFilter()),
+  )
 
   return (
     <div class="ocwf-board" role="dialog" aria-label="Workflow board">
       <header class="ocwf-header">
         <h2>Workflow</h2>
         <div class="ocwf-header-actions">
+          <div class="ocwf-switch" role="group" aria-label="View">
+            <button type="button" aria-pressed={store.view.get() === "board"} onClick={() => store.view.set("board")}>
+              Board
+            </button>
+            <button type="button" aria-pressed={store.view.get() === "inbox"} onClick={() => store.view.set("inbox")}>
+              Inbox
+              <Show when={inbox().length}>{(count) => <span class="ocwf-count">{count()}</span>}</Show>
+            </button>
+          </div>
           <ui.Select
             label="Project"
             value={projectFilter()}
             onChange={setProjectFilter}
             options={[
               { value: "all", label: "All projects" },
-              ...(projects() ?? []).map((p) => ({
-                value: p.key,
-                label: multiServer() ? `${p.name} · ${store.serverName(p.server)}` : p.name,
-              })),
+              ...projectFilterOptions(
+                projects() ?? [],
+                store.tasks().map((entry) => serverKey(entry.server, entry.task.projectID)),
+                multiServer() ? store.serverName : undefined,
+              ),
             ]}
           />
           <ui.Button
@@ -192,6 +211,9 @@ export function Board(props: { ctx: Ctx; store: TaskStore; close: () => void }) 
       </For>
 
       <Show when={store.ready()} fallback={<div class="ocwf-loading"><ui.Loader size="large" /></div>}>
+        <Show
+          when={store.view.get() === "inbox"}
+          fallback={
         <div class="ocwf-columns">
           <For each={COLUMNS}>
             {(column) => {
@@ -230,7 +252,130 @@ export function Board(props: { ctx: Ctx; store: TaskStore; close: () => void }) 
             }}
           </For>
         </div>
+          }
+        >
+          <Inbox
+            ctx={ctx}
+            store={store}
+            items={inbox()}
+            projectOf={projectOf}
+            badges={badges()}
+            close={props.close}
+          />
+        </Show>
       </Show>
+    </div>
+  )
+}
+
+/**
+ * Opens an inbox item's target: its session as a focused tab, its PR in the browser, or the board, for a task with
+ * neither. Returns whether a session tab opened, so the window can close behind it.
+ */
+export function openTarget(ctx: Ctx, store: TaskStore, server: string, target: InboxTarget, showBoard: () => void) {
+  if (target.kind === "session") {
+    ctx.tabs.open({ server, id: target.id }, { focus: true })
+    return true
+  }
+  if (target.kind === "pr") void ctx.system.openExternal(target.url)
+  else {
+    store.view.set("board")
+    showBoard()
+  }
+  return false
+}
+
+/** The tasks that need the user, grouped by how much they block, oldest first. */
+function Inbox(props: {
+  ctx: Ctx
+  store: TaskStore
+  items: InboxItem<ServerTask>[]
+  projectOf: (entry: ServerTask) => { name: string; icon?: ProjectIcon }
+  badges: boolean
+  close: () => void
+}) {
+  // Rows follow the stable task entries, so a change re-renders a row instead of replacing it.
+  const byKey = createMemo(() => new Map(props.items.map((item) => [item.entry.key, item])))
+  const groups = createMemo(() =>
+    INBOX_GROUPS.map((group, index) => ({
+      ...group,
+      entries: props.items.filter((item) => item.group === index).map((item) => item.entry),
+    })).filter((group) => group.entries.length),
+  )
+  return (
+    <Show when={groups().length} fallback={<p class="ocwf-inbox-empty">Nothing needs you right now</p>}>
+      <div class="ocwf-inbox">
+        <For each={groups()}>
+          {(group) => (
+            <section class="ocwf-inbox-group" aria-label={group.title}>
+              <h3>
+                <span>{group.title}</span>
+                <span class="ocwf-count">{group.entries.length}</span>
+              </h3>
+              <For each={group.entries}>
+                {(entry) => (
+                  <Show when={byKey().get(entry.key)}>
+                    {(item) => (
+                      <InboxRow
+                        ctx={props.ctx}
+                        store={props.store}
+                        entry={entry}
+                        item={item()}
+                        project={props.projectOf(entry)}
+                        badge={props.badges ? props.store.serverName(entry.server) : undefined}
+                        close={props.close}
+                      />
+                    )}
+                  </Show>
+                )}
+              </For>
+            </section>
+          )}
+        </For>
+      </div>
+    </Show>
+  )
+}
+
+function InboxRow(props: {
+  ctx: Ctx
+  store: TaskStore
+  entry: ServerTask
+  item: InboxItem<ServerTask>
+  project: { name: string; icon?: ProjectIcon }
+  badge?: string
+  close: () => void
+}) {
+  const ui = props.ctx.ui
+  const { task, server, busy, menu } = useTaskActions(props)
+  const open = () => {
+    if (openTarget(props.ctx, props.store, server(), props.item.target, () => undefined)) props.close()
+  }
+  const hint = () => {
+    const target = props.item.target
+    return target.kind === "session"
+      ? `Open the ${sessionLabel(task(), target.id)} session`
+      : target.kind === "pr"
+        ? `Open PR #${task().pr?.number}`
+        : "Show on the board"
+  }
+  return (
+    <div class="ocwf-inbox-row" data-attention={props.item.reason}>
+      <button type="button" class="ocwf-inbox-open" onClick={open} title={hint()}>
+        <ProjectAvatar ui={ui} name={props.project.name} icon={props.project.icon} />
+        <span class="ocwf-inbox-text">
+          <span class="ocwf-inbox-line">
+            <Show when={props.badge}>{(name) => <span class="ocwf-server">{name()}</span>}</Show>
+            <strong class="ocwf-issue">{task().issueID}</strong>
+            <Show when={task().pr?.title}>{(title) => <span class="ocwf-inbox-title">{title()}</span>}</Show>
+          </span>
+          <span class="ocwf-inbox-step">{props.item.step}</span>
+        </span>
+      </button>
+      <Show when={busy()}>
+        <ui.Loader size="small" />
+      </Show>
+      <ui.Menu label={`Actions for ${task().issueID}`} trigger="icon" icon="outline-dots" placement="bottom-end" items={menu()} />
     </div>
   )
 }
@@ -257,23 +402,15 @@ function ProjectAvatar(props: { ui: Ctx["ui"]; name: string; icon?: ProjectIcon 
   )
 }
 
-function Card(props: {
-  ctx: Ctx
-  store: TaskStore
-  entry: ServerTask
-  project: { name: string; icon?: ProjectIcon }
-  /** The server's name, when cards from more than one server are on the board. */
-  badge?: string
-  close: () => void
-}) {
+/** What a card and an inbox row share: the task's state, its ⋯ menu, and opening its sessions and PR. */
+function useTaskActions(props: { ctx: Ctx; store: TaskStore; entry: ServerTask; close: () => void }) {
   const ctx = props.ctx
-  const ui = ctx.ui
   const [busy, setBusy] = createSignal(false)
   const task = () => props.entry.task
   // Every action goes to the server the task was loaded from.
   const server = () => props.entry.server
   const online = () => props.store.online(server())
-  const ended = () => ["complete", "closed", "abandoned"].includes(task().status)
+  const ended = () => ENDED_STATUSES.includes(task().status)
 
   const run = async (title: string, action: () => Promise<unknown>) => {
     setBusy(true)
@@ -293,31 +430,16 @@ function Card(props: {
     props.close()
   }
 
-  // Open questions (forms) and permission prompts on the task's sessions, from its server's synced data. Events keep
-  // it current, but only from when this window connected, so fetch each session's current list once too.
-  const data = () => (online() ? ctx.servers.get(server())?.data : undefined)
-  const sessionIDs = createMemo(() => task().sessions.map((session) => session.id), undefined, {
-    equals: (a, b) => a.length === b.length && a.every((id, i) => id === b[i]),
-  })
-  createEffect(() => {
-    const synced = data()
-    if (!synced || ended()) return
-    for (const id of sessionIDs()) {
-      synced.session.form.sync(id).catch(() => undefined)
-      synced.session.permission.sync(id).catch(() => undefined)
-    }
-  })
-  const asking = createMemo(() => {
-    const synced = data()
-    if (!synced || ended()) return false
-    return sessionIDs().some(
-      (id) => (synced.session.form.list(id)?.length ?? 0) > 0 || (synced.session.permission.list(id)?.length ?? 0) > 0,
-    )
-  })
+  const asking = () => props.store.asking(props.entry.key)
+  const attention = createMemo(() => (online() ? attentionOf(task(), !!asking()) : undefined))
+  const step = () => {
+    const reason = attention()
+    return reason && nextStep(reason, task(), asking())
+  }
 
   const menu = () => {
     const t = task()
-    const items: { label: string; icon?: Parameters<typeof ui.Icon>[0]["name"]; onSelect(): void }[] = []
+    const items: { label: string; icon?: Parameters<typeof ctx.ui.Icon>[0]["name"]; onSelect(): void }[] = []
     if (!ended() && t.status !== "initializing" && t.status !== "failed") {
       items.push({ label: "Check now", icon: "refresh", onSelect: () => void run("Could not refresh", () => rpc().refreshTask(taskID())) })
     }
@@ -363,7 +485,21 @@ function Card(props: {
     return items
   }
 
-  const attention = createMemo(() => (online() ? attentionOf(task(), asking()) : undefined))
+  return { task, server, online, ended, busy, menu, openSession, attention, step }
+}
+
+function Card(props: {
+  ctx: Ctx
+  store: TaskStore
+  entry: ServerTask
+  project: { name: string; icon?: ProjectIcon }
+  /** The server's name, when cards from more than one server are on the board. */
+  badge?: string
+  close: () => void
+}) {
+  const ctx = props.ctx
+  const ui = ctx.ui
+  const { task, online, ended, busy, menu, openSession, attention, step } = useTaskActions(props)
 
   return (
     <article
@@ -456,7 +592,7 @@ function Card(props: {
         </div>
       </Show>
 
-      <Show when={attention()}>{(reason) => <footer class="ocwf-next">{ATTENTION_LABELS[reason()]}</footer>}</Show>
+      <Show when={step()}>{(text) => <footer class="ocwf-next">{text()}</footer>}</Show>
     </article>
   )
 }

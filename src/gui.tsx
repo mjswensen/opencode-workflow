@@ -1,7 +1,7 @@
 import { Command, Plugin, SettingsPage, Style, TitlebarItem } from "@opencode/plugin/gui"
 import { onCleanup } from "solid-js"
 import css from "./gui/board.css?inline"
-import { Board, newTask } from "./gui/board.js"
+import { Board, newTask, openTarget } from "./gui/board.js"
 import { SettingsView } from "./gui/settings.js"
 import { createTaskStore } from "./gui/tasks.js"
 
@@ -37,6 +37,23 @@ export default Plugin.define({
       title: "Workflow: Open board",
       keywords: "kanban tasks issues pr",
       run: openBoard,
+    }))
+
+    ctx.add(Command, () => ({
+      id: "next-task",
+      title: "Workflow: Next task that needs me",
+      description: "Opens the top inbox item: the session that's asking, the feedback session, or the PR",
+      keywords: "inbox attention next jump",
+      bind: "mod+shift+j",
+      run: () => {
+        // Across every project: the window's project filter only lives while the window is open.
+        const top = store.inbox()[0]
+        if (!top) {
+          ctx.toast.show({ title: "Nothing needs you right now" })
+          return
+        }
+        if (openTarget(ctx, store, top.entry.server, top.target, openBoard)) board?.close()
+      },
     }))
 
     ctx.add(Command, () => ({
