@@ -38,6 +38,15 @@ export const attentionOf = (task: Pick<Task, "status" | "subStatus">, asking = f
   return undefined
 }
 
+/** The next step that unblocks a task, shown in the card's footer. */
+export const ATTENTION_LABELS: Record<Attention, string> = {
+  asking: "Answer the agent's question or permission request",
+  failed: "Fix the problem, then retry",
+  review_draft: "Review the draft and mark the PR ready for review",
+  feedback: "Check that the feedback session fixes what the PR needs",
+  merge: "Merge the PR",
+}
+
 /** Board columns, left to right. The last one collects every task that is finished or needs restarting. */
 export const COLUMNS: { id: string; title: string; statuses: Status[]; collapsible?: boolean }[] = [
   { id: "initializing", title: "Initializing", statuses: ["initializing"] },

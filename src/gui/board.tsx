@@ -1,6 +1,7 @@
 import type { Plugin } from "@opencode/plugin/gui"
 import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js"
 import {
+  ATTENTION_LABELS,
   attentionOf,
   COLUMNS,
   errorMessage,
@@ -362,10 +363,12 @@ function Card(props: {
     return items
   }
 
+  const attention = createMemo(() => (online() ? attentionOf(task(), asking()) : undefined))
+
   return (
     <article
       class="ocwf-card"
-      data-attention={online() ? attentionOf(task(), asking()) : undefined}
+      data-attention={attention()}
       data-offline={online() ? undefined : ""}
     >
       <div class="ocwf-card-head">
@@ -452,6 +455,8 @@ function Card(props: {
           </For>
         </div>
       </Show>
+
+      <Show when={attention()}>{(reason) => <footer class="ocwf-next">{ATTENTION_LABELS[reason()]}</footer>}</Show>
     </article>
   )
 }

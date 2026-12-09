@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { attentionOf, projectAvatar } from "../src/gui/labels.js"
+import { ATTENTION_LABELS, type Attention, attentionOf, projectAvatar } from "../src/gui/labels.js"
 
 describe("projectAvatar", () => {
   test("prefers the user's chosen image, then the discovered one", () => {
@@ -40,5 +40,10 @@ describe("attentionOf", () => {
     expect(attentionOf({ status: "draft" }, true)).toBe("asking")
     expect(attentionOf({ status: "refining", subStatus: "responding_to_feedback" }, true)).toBe("asking")
     expect(attentionOf({ status: "draft" }, false)).toBe("review_draft")
+  })
+
+  test("every reason has a next-step label", () => {
+    const reasons: Attention[] = ["asking", "failed", "review_draft", "feedback", "merge"]
+    for (const reason of reasons) expect(ATTENTION_LABELS[reason]).toBeTruthy()
   })
 })

@@ -159,6 +159,14 @@
 .ocwf-issue {
   font-size: 13px;
 }
+/* The next step a person should take, on cards waiting on the user. */
+.ocwf-next {
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px solid var(--ocwf-attention-border);
+  font-size: 12px;
+  font-weight: 530;
+}
 /* The PR's title, clamped to two lines; the full title is in the tooltip. */
 .ocwf-title {
   margin: 0;
