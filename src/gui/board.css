@@ -268,13 +268,25 @@
 .ocwf-issue {
   font-size: 13px;
 }
-/* The next step a person should take, on cards waiting on the user. */
+/*
+ * The next step a person should take, on cards waiting on the user: a band in the border's color across the card's
+ * full width. It's the card's last child, so negative margins pull it out over the card's 10px padding.
+ */
 .ocwf-next {
-  margin-top: 2px;
-  padding-top: 6px;
-  border-top: 1px solid var(--ocwf-attention-border);
+  margin: 2px -10px -10px;
+  padding: 5px 10px;
+  border-radius: 0 0 7px 7px;
+  background: var(--ocwf-attention-border);
+  /* Fallback where relative colors aren't supported. */
+  color: var(--v2-text-text-base);
+  /*
+   * Black or white, whichever contrasts more with the band. The two tie at an LCH lightness of about 49.44
+   * (relative luminance ≈ 0.179); scaling the difference by infinity clamps the lightness to 0 or 100.
+   */
+  color: lch(from var(--ocwf-attention-border) calc((49.44 - l) * infinity) 0 0);
   font-size: 12px;
   font-weight: 530;
+  line-height: 1.35;
 }
 /* The PR's title, clamped to two lines; the full title is in the tooltip. */
 .ocwf-title {
