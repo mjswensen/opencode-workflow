@@ -12,6 +12,8 @@ export interface ExecOptions {
   env?: Record<string, string>
   timeoutMs?: number
   signal?: AbortSignal
+  /** Keep only the last 16 KB of each output, for display (default). Turn off when the output is parsed. */
+  truncate?: boolean
 }
 
 export type Exec = (options: ExecOptions) => Promise<ExecResult>
@@ -22,7 +24,7 @@ export const tail = (text: string, bytes = OUTPUT_TAIL_BYTES) =>
   text.length > bytes ? `…${text.slice(text.length - bytes)}` : text
 
 /** Runs a command through the user's login shell, so it sees their PATH and tool auth (gh, mise, …). */
-export const execLoginShell: Exec = async ({ command, cwd, env, timeoutMs = 10 * 60_000, signal }) => {
+export const execLoginShell: Exec = async ({ command, cwd, env, timeoutMs = 10 * 60_000, signal, truncate = true }) => {
   const shell = process.env.SHELL || "/bin/zsh"
   const proc = Bun.spawn([shell, "-lc", command], {
     cwd,
@@ -44,6 +46,7 @@ export const execLoginShell: Exec = async ({ command, cwd, env, timeoutMs = 10 *
       new Response(proc.stderr).text(),
       proc.exited,
     ])
+    if (!truncate) return { exitCode, stdout, stderr: tail(stderr), timedOut }
     return { exitCode, stdout: tail(stdout), stderr: tail(stderr), timedOut }
   } finally {
     clearTimeout(timer)

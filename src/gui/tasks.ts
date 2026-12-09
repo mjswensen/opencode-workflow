@@ -111,7 +111,7 @@ export function createTaskStore(ctx: Ctx) {
     const stalledNow = reason === "feedback_stalled" && attentionOf(previous) !== "feedback_stalled"
     if (stalledNow) {
       void ctx.attention.notify({
-        title: `${task.issueID}: Feedback session stopped`,
+        title: `${task.issueID}: Feedback session finished`,
         message: ATTENTION_LABELS.feedback_stalled,
         variant: "default",
         id: `${serverID}:${task.id}:feedback_stalled:${task.stalledFeedback?.sessionID ?? ""}:${task.updatedAt}`,

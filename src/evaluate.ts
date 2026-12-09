@@ -18,10 +18,9 @@ export interface PrSnapshot {
   /** Each reviewer's latest approving or change-requesting review. */
   reviewStates: ("APPROVED" | "CHANGES_REQUESTED")[]
   unresolvedThreads: number
-  /** Totals across all checks. */
-  pendingChecks: number
-  failingChecks: number
-  /** Up to the first 100 checks by name, for feedback text. */
+  /** CI as a whole, from the latest run of every check: pending while any runs, then failing if any failed. */
+  ci: CheckState
+  /** The latest run of every check, by name, for feedback text. */
   checks: { name: string; state: CheckState }[]
 }
 
@@ -41,14 +40,9 @@ export function isApproved(pr: PrSnapshot) {
 
 export function feedbackFor(pr: PrSnapshot): string[] {
   const feedback: string[] = []
-  if (pr.failingChecks) {
+  if (pr.ci === "failing") {
     const names = [...new Set(pr.checks.filter((c) => c.state === "failing").map((c) => c.name))]
-    const unnamed = pr.failingChecks - names.length
-    feedback.push(
-      names.length
-        ? `Failing checks: ${names.join(", ")}${unnamed > 0 ? ` and ${unnamed} more` : ""}`
-        : plural(pr.failingChecks, "failing check"),
-    )
+    feedback.push(names.length ? `Failing checks: ${names.join(", ")}` : "Failing checks")
   }
   if (pr.mergeable === "CONFLICTING") feedback.push("Merge conflicts with the base branch")
   if (pr.unresolvedThreads) feedback.push(`${plural(pr.unresolvedThreads, "unresolved review thread")}`)
@@ -67,7 +61,7 @@ export function evaluate(pr: PrSnapshot | undefined): Evaluation {
   if (pr.state === "MERGED") return { status: "complete", feedback: [] }
   if (pr.state === "CLOSED") return { status: "closed", feedback: [] }
   if (pr.isDraft) return { status: "draft", feedback: [] }
-  if (pr.pendingChecks) return { status: "refining", subStatus: "awaiting_ci", feedback: [] }
+  if (pr.ci === "pending") return { status: "refining", subStatus: "awaiting_ci", feedback: [] }
   const feedback = feedbackFor(pr)
   if (feedback.length) return { status: "refining", subStatus: "responding_to_feedback", feedback }
   if (isApproved(pr)) return { status: "ready_to_merge", feedback: [] }

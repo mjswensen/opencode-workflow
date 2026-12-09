@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { choosePr, evaluate } from "../src/evaluate.js"
-import { checkState, parsePullRequests } from "../src/github.js"
+import type { Exec } from "../src/exec.js"
+import { type Context, checkState, ciState, makeGitHub, parsePullRequests, unfinishedChecks } from "../src/github.js"
 import { pr } from "./support.js"
 
 describe("evaluate", () => {
@@ -9,19 +10,19 @@ describe("evaluate", () => {
   })
 
   test("merged and closed are terminal regardless of anything else", () => {
-    expect(evaluate(pr({ state: "MERGED", failingChecks: 2 })).status).toBe("complete")
+    expect(evaluate(pr({ state: "MERGED", ci: "failing" })).status).toBe("complete")
     expect(evaluate(pr({ state: "CLOSED", isDraft: true })).status).toBe("closed")
   })
 
   test("a draft stays Draft even with failing CI or threads", () => {
-    expect(evaluate(pr({ isDraft: true, failingChecks: 1, unresolvedThreads: 3 }))).toEqual({
+    expect(evaluate(pr({ isDraft: true, ci: "failing", unresolvedThreads: 3 }))).toEqual({
       status: "draft",
       feedback: [],
     })
   })
 
-  test("any pending check means awaiting CI, even with failures already in", () => {
-    expect(evaluate(pr({ pendingChecks: 1, failingChecks: 1 }))).toMatchObject({
+  test("pending CI means awaiting CI, even with threads or conflicts already in", () => {
+    expect(evaluate(pr({ ci: "pending", unresolvedThreads: 2, mergeable: "CONFLICTING" }))).toMatchObject({
       status: "refining",
       subStatus: "awaiting_ci",
     })
@@ -30,7 +31,7 @@ describe("evaluate", () => {
   test("settled CI with problems means responding to feedback, with reasons", () => {
     const result = evaluate(
       pr({
-        failingChecks: 3,
+        ci: "failing",
         checks: [
           { name: "lint", state: "failing" },
           { name: "lint", state: "failing" },
@@ -45,16 +46,12 @@ describe("evaluate", () => {
       status: "refining",
       subStatus: "responding_to_feedback",
       feedback: [
-        "Failing checks: lint and 2 more",
+        "Failing checks: lint",
         "Merge conflicts with the base branch",
         "1 unresolved review thread",
         "Changes requested",
       ],
     })
-  })
-
-  test("failing checks beyond the named ones are still reported", () => {
-    expect(evaluate(pr({ failingChecks: 2 })).feedback).toEqual(["2 failing checks"])
   })
 
   test("UNKNOWN mergeability is not a conflict", () => {
@@ -108,49 +105,68 @@ describe("GitHub parsing", () => {
     expect(checkState({ __typename: "StatusContext", context: "ci", state: "ERROR" })).toBe("failing")
   })
 
-  test("parses a GraphQL response, counting checks by state across all pages", () => {
-    const [snapshot] = parsePullRequests({
-      data: {
-        repository: {
-          pullRequests: {
-            nodes: [
-              {
-                number: 9,
-                url: "u",
-                title: "Show the PR title on task cards",
-                state: "OPEN",
-                isDraft: false,
-                headRefOid: "sha",
-                createdAt: "2026-12-04T00:00:00Z",
-                mergeable: "MERGEABLE",
-                reviewDecision: null,
-                latestOpinionatedReviews: { nodes: [{ state: "APPROVED" }, { state: "COMMENTED" }] },
-                reviewThreads: { nodes: [{ isResolved: true }, { isResolved: false }] },
-                commits: {
-                  nodes: [
-                    {
-                      commit: {
-                        statusCheckRollup: {
-                          contexts: {
-                            checkRunCountsByState: [
-                              { state: "IN_PROGRESS", count: 150 },
-                              { state: "FAILURE", count: 2 },
-                              { state: "SUCCESS", count: 9 },
-                            ],
-                            statusContextCountsByState: [{ state: "ERROR", count: 1 }],
-                            nodes: [{ __typename: "CheckRun", name: "lint", status: "COMPLETED", conclusion: "FAILURE" }],
-                          },
-                        },
+  const run = (
+    databaseId: number,
+    name: string,
+    conclusion: string | null,
+    workflow = "CI",
+    status = conclusion ? "COMPLETED" : "IN_PROGRESS",
+  ): Context => ({
+    __typename: "CheckRun",
+    databaseId,
+    name,
+    status,
+    conclusion,
+    checkSuite: { app: { slug: "github-actions" }, workflowRun: { workflow: { name: workflow } } },
+  })
+
+  const response = (
+    contexts: Context[],
+    { state = "OPEN", hasNextPage = false }: { state?: string; hasNextPage?: boolean } = {},
+  ) => ({
+    data: {
+      repository: {
+        pullRequests: {
+          nodes: [
+            {
+              number: 9,
+              url: "u",
+              title: "Show the PR title on task cards",
+              state,
+              isDraft: false,
+              headRefOid: "sha",
+              createdAt: "2026-12-04T00:00:00Z",
+              mergeable: "MERGEABLE",
+              reviewDecision: null,
+              latestOpinionatedReviews: { nodes: [{ state: "APPROVED" }, { state: "COMMENTED" }] },
+              reviewThreads: { nodes: [{ isResolved: true }, { isResolved: false }] },
+              commits: {
+                nodes: [
+                  {
+                    commit: {
+                      id: "C_1",
+                      statusCheckRollup: {
+                        contexts: { pageInfo: { hasNextPage, endCursor: "MTAw" }, nodes: contexts },
                       },
                     },
-                  ],
-                },
+                  },
+                ],
               },
-            ],
-          },
+            },
+          ],
         },
       },
-    })
+    },
+  })
+
+  test("parses a GraphQL response", () => {
+    const [snapshot] = parsePullRequests(
+      response([
+        run(1, "lint", "FAILURE"),
+        run(3, "build", "SUCCESS"),
+        { __typename: "StatusContext", context: "deploy", state: "ERROR" },
+      ]),
+    )
     expect(snapshot).toMatchObject({
       number: 9,
       title: "Show the PR title on task cards",
@@ -158,17 +174,103 @@ describe("GitHub parsing", () => {
       createdAt: Date.parse("2026-12-04T00:00:00Z"),
       reviewStates: ["APPROVED"],
       unresolvedThreads: 1,
-      pendingChecks: 150,
-      failingChecks: 3,
-      checks: [{ name: "lint", state: "failing" }],
+      ci: "failing",
+      checks: [
+        { name: "lint", state: "failing" },
+        { name: "build", state: "passing" },
+        { name: "deploy", state: "failing" },
+      ],
     })
+  })
+
+  test("a check still running makes CI pending, even if another has already failed", () => {
+    expect(ciState([{ state: "failing" }, { state: "pending" }])).toBe("pending")
+    expect(ciState([{ state: "passing" }, { state: "failing" }])).toBe("failing")
+    expect(ciState([{ state: "passing" }])).toBe("passing")
+    expect(ciState([])).toBe("passing")
+    const [snapshot] = parsePullRequests(response([run(1, "lint", "FAILURE"), run(2, "unit", null)]))
+    expect(snapshot?.ci).toBe("pending")
+  })
+
+  test("only the newest run of a check counts, so a run cancelled for a newer one isn't a failure", () => {
+    // The order GitHub lists runs in isn't guaranteed; the newer run has the higher databaseId.
+    const [snapshot] = parsePullRequests(
+      response([
+        run(20, "secret_scan.gitleaks", "SUCCESS", "Secret Scan"),
+        run(10, "secret_scan.gitleaks", "CANCELLED", "Secret Scan"),
+      ]),
+    )
+    expect(snapshot).toMatchObject({ ci: "passing", checks: [{ name: "secret_scan.gitleaks", state: "passing" }] })
+    expect(evaluate({ ...snapshot!, unresolvedThreads: 0 }).status).toBe("ready_to_merge")
+  })
+
+  test("a re-run that is still going makes the check pending again", () => {
+    const [snapshot] = parsePullRequests(response([run(1, "e2e", "FAILURE"), run(2, "e2e", null)]))
+    expect(snapshot?.ci).toBe("pending")
+  })
+
+  test("checks with the same name in different workflows are kept apart", () => {
+    const [snapshot] = parsePullRequests(
+      response([run(1, "test", "FAILURE", "Backend"), run(2, "test", "SUCCESS", "Frontend")]),
+    )
+    expect(snapshot).toMatchObject({ ci: "failing", checks: [{ state: "failing" }, { state: "passing" }] })
+  })
+
+  test("checks beyond the first page are merged in and de-duplicated with it", () => {
+    const first = response([run(1, "lint", "CANCELLED")], { hasNextPage: true })
+    expect(unfinishedChecks(first)).toEqual([{ number: 9, commitID: "C_1", after: "MTAw" }])
+    const [snapshot] = parsePullRequests(first, new Map([[9, [run(5, "lint", "SUCCESS"), run(6, "e2e", "TIMED_OUT")]]]))
+    expect(snapshot).toMatchObject({
+      ci: "failing",
+      checks: [
+        { name: "lint", state: "passing" },
+        { name: "e2e", state: "failing" },
+      ],
+    })
+  })
+
+  test("fetches every remaining page of checks before deciding", async () => {
+    const pages: Record<string, { nodes: Context[]; next?: string }> = {
+      MTAw: { nodes: [run(5, "lint", "SUCCESS")], next: "MjAw" },
+      MjAw: { nodes: [run(6, "e2e", null)] },
+    }
+    const cursors: string[] = []
+    const exec: Exec = async ({ command, env }) => {
+      const reply = (data: unknown) => ({ exitCode: 0, stdout: JSON.stringify(data), stderr: "", timedOut: false })
+      if (command.startsWith("gh repo view")) return reply({ owner: { login: "o" }, name: "r" })
+      if (env?.WORKFLOW_ID) {
+        const page = pages[env.WORKFLOW_AFTER!]!
+        cursors.push(env.WORKFLOW_AFTER!)
+        return reply({
+          data: {
+            node: {
+              statusCheckRollup: {
+                contexts: {
+                  pageInfo: { hasNextPage: Boolean(page.next), endCursor: page.next ?? null },
+                  nodes: page.nodes,
+                },
+              },
+            },
+          },
+        })
+      }
+      return reply(response([run(1, "lint", "CANCELLED")], { hasNextPage: true }))
+    }
+    const [snapshot] = await makeGitHub(exec).pullRequests("/w", "b")
+    expect(cursors).toEqual(["MTAw", "MjAw"])
+    expect(snapshot?.ci).toBe("pending")
+  })
+
+  test("only open PRs page through their checks", () => {
+    expect(unfinishedChecks(response([], { hasNextPage: false }))).toEqual([])
+    expect(unfinishedChecks(response([], { state: "MERGED", hasNextPage: true }))).toEqual([])
   })
 
   test("a PR with no checks has none pending or failing", () => {
     const [snapshot] = parsePullRequests({
       data: { repository: { pullRequests: { nodes: [{ number: 1, state: "OPEN", commits: { nodes: [] } }] } } },
     })
-    expect(snapshot).toMatchObject({ title: "", pendingChecks: 0, failingChecks: 0, checks: [] })
+    expect(snapshot).toMatchObject({ title: "", ci: "passing", checks: [] })
   })
 
   test("rejects unexpected responses", () => {

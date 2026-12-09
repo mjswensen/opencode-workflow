@@ -50,7 +50,7 @@ export const ATTENTION_LABELS: Record<Attention, string> = {
   failed: "Fix the problem, then retry",
   review_draft: "Review the draft PR and mark it ready",
   feedback: "Check that the feedback session fixes what the PR needs",
-  feedback_stalled: "Feedback session finished without pushing a new commit: check its reply",
+  feedback_stalled: "Feedback session finished: check its reply",
   merge: "Merge the PR",
 }
 

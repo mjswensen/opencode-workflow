@@ -50,12 +50,12 @@ describe("Poller", () => {
     await poller.tick()
     expect(current()).toMatchObject({ status: "draft", branch: "ms/ENG-1", pr: { number: 7, headSha: "abc" } })
 
-    github.prs.set("ms/ENG-1", [pr({ pendingChecks: 4 })])
+    github.prs.set("ms/ENG-1", [pr({ ci: "pending" })])
     advance(60)
     await poller.tick()
     expect(current()).toMatchObject({ status: "refining", subStatus: "awaiting_ci" })
 
-    github.prs.set("ms/ENG-1", [pr({ failingChecks: 1, checks: [{ name: "lint", state: "failing" }] })])
+    github.prs.set("ms/ENG-1", [pr({ ci: "failing", checks: [{ name: "lint", state: "failing" }] })])
     advance(20)
     await poller.tick()
     expect(current()).toMatchObject({
@@ -123,7 +123,7 @@ describe("Poller", () => {
     await poller.tick()
     expect(github.calls).toBe(2)
 
-    github.prs.set("b", [pr({ pendingChecks: 1 })])
+    github.prs.set("b", [pr({ ci: "pending" })])
     advance(120)
     await poller.tick() // now awaiting CI
     advance(10)
