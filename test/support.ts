@@ -59,8 +59,7 @@ export function pr(overrides: Partial<PrSnapshot> = {}): PrSnapshot {
     reviewDecision: null,
     reviewStates: [],
     unresolvedThreads: 0,
-    pendingChecks: 0,
-    failingChecks: 0,
+    ci: "passing",
     checks: [],
     ...overrides,
   }

@@ -9,6 +9,21 @@ export interface GitHub {
   pullRequests(directory: string, branch: string): Promise<PrSnapshot[]>
 }
 
+const CONTEXTS = `
+  pageInfo { hasNextPage endCursor }
+  nodes {
+    __typename
+    ... on CheckRun {
+      databaseId name status conclusion
+      checkSuite { app { slug } workflowRun { workflow { name } } }
+    }
+    ... on StatusContext { context state }
+  }`
+
+/**
+ * The commit's checks are read one by one, not from `statusCheckRollup.state`: for the same runs that state has been
+ * seen to flip between SUCCESS and FAILURE from one request to the next.
+ */
 export const PR_QUERY = `
 query($owner: String!, $name: String!, $branch: String!) {
   repository(owner: $owner, name: $name) {
@@ -18,32 +33,68 @@ query($owner: String!, $name: String!, $branch: String!) {
         latestOpinionatedReviews(first: 50) { nodes { state } }
         reviewThreads(first: 100) { nodes { isResolved } }
         commits(last: 1) {
-          nodes { commit { statusCheckRollup { contexts(first: 100) {
-            checkRunCountsByState { state count }
-            statusContextCountsByState { state count }
-            nodes {
-            __typename
-            ... on CheckRun { name status conclusion }
-            ... on StatusContext { context state }
-          } } } } }
+          nodes { commit { id statusCheckRollup { contexts(first: 100) {${CONTEXTS}
+          } } } }
         }
       }
     }
   }
 }`
 
+/** The next page of a commit's checks, for PRs with more than 100. */
+export const CONTEXTS_QUERY = `
+query($id: ID!, $after: String!) {
+  node(id: $id) {
+    ... on Commit { statusCheckRollup { contexts(first: 100, after: $after) {${CONTEXTS}
+    } } }
+  }
+}`
+
+/** Extra pages fetched per PR, so a runaway check list can't stall the poll loop. */
+const MAX_EXTRA_PAGES = 20
+
 const FAILING_CONCLUSIONS = new Set(["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"])
-const PENDING_RUN_STATES = new Set(["QUEUED", "IN_PROGRESS", "PENDING", "WAITING", "REQUESTED"])
-const PENDING_STATUS_STATES = new Set(["PENDING", "EXPECTED"])
-const FAILING_STATUS_STATES = new Set(["FAILURE", "ERROR"])
 
-type Counts = { state: string; count: number }[] | undefined
-const sum = (counts: Counts, states: Set<string>) =>
-  (counts ?? []).reduce((total, c) => total + (states.has(c.state) ? c.count : 0), 0)
-
-type Context =
-  | { __typename: "CheckRun"; name: string; status: string; conclusion: string | null }
+export type Context =
+  | {
+      __typename: "CheckRun"
+      databaseId?: number
+      name: string
+      status: string
+      conclusion: string | null
+      checkSuite?: {
+        app?: { slug?: string } | null
+        workflowRun?: { workflow?: { name?: string } | null } | null
+      } | null
+    }
   | { __typename: "StatusContext"; context: string; state: string }
+
+type Page = { pageInfo?: { hasNextPage?: boolean; endCursor?: string | null }; nodes?: Context[] } | undefined
+
+const contextName = (c: Context) => (c.__typename === "CheckRun" ? c.name : c.context)
+
+/**
+ * Keeps the newest run of each check, as GitHub's checks list does. A commit can carry several runs of the same check,
+ * for example when a workflow's concurrency setting cancels a run for a newer one, or when a job is re-run; only the
+ * latest result counts. Check runs are grouped by app, workflow and name, and the highest `databaseId` is the newest.
+ * Status contexts already hold only their latest state.
+ */
+export function latestChecks(contexts: Context[]): Context[] {
+  const latest = new Map<string, Context>()
+  for (const c of contexts) {
+    if (!c || (c.__typename !== "CheckRun" && c.__typename !== "StatusContext")) continue
+    const key =
+      c.__typename === "CheckRun"
+        ? ["run", c.checkSuite?.app?.slug ?? "", c.checkSuite?.workflowRun?.workflow?.name ?? "", c.name].join("\n")
+        : `status\n${c.context}`
+    const seen = latest.get(key)
+    const newer =
+      !seen ||
+      (c.__typename === "CheckRun" && seen.__typename === "CheckRun" && (c.databaseId ?? 0) > (seen.databaseId ?? 0))
+    if (newer) latest.set(key, c)
+  }
+  return [...latest.values()]
+}
 
 export function checkState(context: Context): CheckState {
   if (context.__typename === "CheckRun") {
@@ -54,16 +105,48 @@ export function checkState(context: Context): CheckState {
   return context.state === "FAILURE" || context.state === "ERROR" ? "failing" : "passing"
 }
 
-/** Converts the GraphQL response into snapshots. Exported for tests. */
-export function parsePullRequests(response: unknown): PrSnapshot[] {
+/** CI as a whole: pending while any check runs, even if others have already failed, then failing or passing. */
+export function ciState(checks: { state: CheckState }[]): CheckState {
+  if (checks.some((c) => c.state === "pending")) return "pending"
+  return checks.some((c) => c.state === "failing") ? "failing" : "passing"
+}
+
+function pullRequestNodes(response: unknown): any[] {
   const nodes = (response as any)?.data?.repository?.pullRequests?.nodes
   if (!Array.isArray(nodes)) throw new PortError("Unexpected response from GitHub", JSON.stringify(response).slice(0, 2000))
-  return nodes.map((pr: any): PrSnapshot => {
-    const rollup = pr.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts
-    const contexts: Context[] = rollup?.nodes ?? []
-    // Counts cover every check, even beyond the first 100 listed by name.
-    const runs: Counts = rollup?.checkRunCountsByState
-    const statuses: Counts = rollup?.statusContextCountsByState
+  return nodes
+}
+
+const firstPage = (pr: any): Page => pr?.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts
+
+/**
+ * Open PRs whose checks didn't fit on the first page, with where to continue. Merged and closed PRs are skipped:
+ * their checks don't affect the status.
+ */
+export function unfinishedChecks(response: unknown): { number: number; commitID: string; after: string }[] {
+  return pullRequestNodes(response).flatMap((pr) => {
+    const page = firstPage(pr)
+    const commitID = pr?.commits?.nodes?.[0]?.commit?.id
+    const after = page?.pageInfo?.endCursor
+    return pr?.state === "OPEN" && page?.pageInfo?.hasNextPage && commitID && after
+      ? [{ number: pr.number, commitID, after }]
+      : []
+  })
+}
+
+/**
+ * Converts the GraphQL response into snapshots. `moreChecks` holds each PR's checks beyond the first page, keyed by
+ * PR number. Exported for tests.
+ */
+export function parsePullRequests(
+  response: unknown,
+  moreChecks: ReadonlyMap<number, Context[]> = new Map(),
+): PrSnapshot[] {
+  return pullRequestNodes(response).map((pr: any): PrSnapshot => {
+    const checks = latestChecks([...(firstPage(pr)?.nodes ?? []), ...(moreChecks.get(pr.number) ?? [])]).map((c) => ({
+      name: contextName(c),
+      state: checkState(c),
+    }))
     return {
       number: pr.number,
       url: pr.url,
@@ -78,11 +161,8 @@ export function parsePullRequests(response: unknown): PrSnapshot[] {
         .map((r: { state: string }) => r.state)
         .filter((s: string): s is "APPROVED" | "CHANGES_REQUESTED" => s === "APPROVED" || s === "CHANGES_REQUESTED"),
       unresolvedThreads: (pr.reviewThreads?.nodes ?? []).filter((t: { isResolved: boolean }) => !t.isResolved).length,
-      pendingChecks: sum(runs, PENDING_RUN_STATES) + sum(statuses, PENDING_STATUS_STATES),
-      failingChecks: sum(runs, FAILING_CONCLUSIONS) + sum(statuses, FAILING_STATUS_STATES),
-      checks: contexts
-        .filter((c) => c && (c.__typename === "CheckRun" || c.__typename === "StatusContext"))
-        .map((c) => ({ name: c.__typename === "CheckRun" ? c.name : c.context, state: checkState(c) })),
+      ci: ciState(checks),
+      checks,
     }
   })
 }
@@ -92,7 +172,8 @@ export function makeGitHub(exec: Exec = execLoginShell): GitHub {
   const repos = new Map<string, { owner: string; name: string }>()
 
   async function run(directory: string, command: string, env?: Record<string, string>) {
-    const result = await exec({ command, cwd: directory, env, timeoutMs: 60_000 })
+    // The output is JSON to parse, so it must arrive whole.
+    const result = await exec({ command, cwd: directory, env, timeoutMs: 60_000, truncate: false })
     if (result.exitCode !== 0) {
       throw new PortError(result.stderr.trim() || `${command.split(" ")[0]} exited with ${result.exitCode}`, result.stderr)
     }
@@ -108,6 +189,26 @@ export function makeGitHub(exec: Exec = execLoginShell): GitHub {
     return value
   }
 
+  /** Pages through a commit's checks after the first page. */
+  async function remainingChecks(directory: string, commitID: string, after: string) {
+    const contexts: Context[] = []
+    let cursor: string | null | undefined = after
+    for (let pages = 0; cursor; pages++) {
+      // Stopping early could hide a failing or pending check, so too many checks is an error rather than a guess.
+      if (pages === MAX_EXTRA_PAGES) throw new PortError(`The PR has more than ${(MAX_EXTRA_PAGES + 1) * 100} checks`)
+      const out = await run(
+        directory,
+        `gh api graphql -f query="$WORKFLOW_QUERY" -f id="$WORKFLOW_ID" -f after="$WORKFLOW_AFTER"`,
+        { WORKFLOW_QUERY: CONTEXTS_QUERY, WORKFLOW_ID: commitID, WORKFLOW_AFTER: cursor },
+      )
+      const page: Page = JSON.parse(out)?.data?.node?.statusCheckRollup?.contexts
+      if (!page) throw new PortError("Unexpected response from GitHub", out.slice(0, 2000))
+      contexts.push(...(page.nodes ?? []))
+      cursor = page.pageInfo?.hasNextPage ? page.pageInfo.endCursor : undefined
+    }
+    return contexts
+  }
+
   return {
     async currentBranch(directory) {
       return (await run(directory, "git branch --show-current")).trim() || undefined
@@ -119,7 +220,12 @@ export function makeGitHub(exec: Exec = execLoginShell): GitHub {
         `gh api graphql -f query="$WORKFLOW_QUERY" -f owner="$WORKFLOW_OWNER" -f name="$WORKFLOW_NAME" -f branch="$WORKFLOW_BRANCH"`,
         { WORKFLOW_QUERY: PR_QUERY, WORKFLOW_OWNER: owner, WORKFLOW_NAME: name, WORKFLOW_BRANCH: branch },
       )
-      return parsePullRequests(JSON.parse(out))
+      const response = JSON.parse(out)
+      const moreChecks = new Map<number, Context[]>()
+      for (const { number, commitID, after } of unfinishedChecks(response)) {
+        moreChecks.set(number, await remainingChecks(directory, commitID, after))
+      }
+      return parsePullRequests(response, moreChecks)
     },
   }
 }
