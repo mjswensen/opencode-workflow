@@ -70,6 +70,36 @@ export class Lifecycle {
     return this.require(taskID)
   }
 
+  /**
+   * Starts an empty session in the task's worktree for the user. It's only recorded for linking and cleanup; the
+   * task's state doesn't change. Queued with the task's other reactions, so it can't slip in behind a cleanup.
+   */
+  async startAdhocSession(taskID: string) {
+    const ready = () => {
+      const task = this.require(taskID)
+      if (isEnded(task) || !task.worktreeDirectory) throw invalidState("A session needs an open task with a worktree", task)
+      return { task, directory: task.worktreeDirectory }
+    }
+    ready()
+    return this.serialized(taskID, async () => {
+      // The task may have ended while this waited its turn.
+      const { task, directory } = ready()
+      const settings = await this.coordinator.getSettings(task.projectID)
+      const { id } = await this.ports.createSession({
+        directory,
+        title: `${task.issueID} · Ask`,
+        metadata: { workflowTask: task.id, kind: "adhoc" },
+        agent: settings.agent || undefined,
+        model: settings.model,
+      })
+      const updated = await this.coordinator.updateTask(taskID, (t) => ({
+        ...t,
+        adhocSessions: [...(t.adhocSessions ?? []), { id, createdAt: Date.now() }],
+      }))
+      return { task: updated, sessionID: id }
+    })
+  }
+
   /** Runs a hook again regardless of whether it already ran for this head SHA. */
   async rerunHook(taskID: string, key?: HookKey) {
     const task = this.require(taskID)
@@ -179,7 +209,7 @@ export class Lifecycle {
 
     if (!task.cleanup?.archived) {
       const warnings: string[] = []
-      const ids = new Set(task.sessions.map((s) => s.id))
+      const ids = new Set([...task.sessions, ...(task.adhocSessions ?? [])].map((s) => s.id))
       if (task.worktreeDirectory && this.ports.directoryExists(task.worktreeDirectory)) {
         try {
           for (const id of await this.ports.listOpenSessions(task.worktreeDirectory)) ids.add(id)

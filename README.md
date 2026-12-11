@@ -49,8 +49,9 @@ If the plugin's server part was already loaded before you added the GUI part, re
 
 - Click **Workflow** in the window titlebar, or run **Workflow: Open board** from the command palette.
 - Click **New task**, pick a project, and enter an issue ID. The task appears in **Initializing** and moves along by itself.
-- When the plugin starts a session (implementation or feedback), the session opens in a background tab so you can watch it. You can also click a card's session buttons to open its sessions. The **⋯** menu has Check now, Retry, Start feedback session, Re-run hook, Abandon and Remove from board.
-- Toasts announce status changes. Cards that need you are colored, and a system notification fires when a task enters one of these statuses: Draft (blue, review the PR and mark it ready), Responding to feedback (amber), Ready to merge (green) or Failed (red). A card turns orange, whatever its status, while one of its sessions is waiting for you to answer a question or a permission prompt; that one has no notification of its own.
+- When the plugin starts a session (implementation or feedback), the session opens in a background tab so you can watch it. You can also click a card's session buttons to open its sessions. The **⋯** menu has Check now, Retry, Start feedback session, Ask in a new session, Re-run hook, Abandon and Remove from board.
+- **Ask in a new session** opens an empty session in the task's worktree, for example to ask about the diff. The card links to it as "Ask 1", "Ask 2" and so on, but it never changes the card's status or color; an orange dot on its button means it's waiting for your answer. It uses the project's agent and shares the worktree, so it can edit files. It's archived with the task's other sessions when the task ends.
+- Toasts announce status changes. Cards that need you are colored, and a system notification fires when a task enters one of these statuses: Draft (blue, review the PR and mark it ready), Responding to feedback (amber), Ready to merge (green) or Failed (red). A card turns orange, whatever its status, while one of its implementation or feedback sessions is waiting for you to answer a question or a permission prompt; that one has no notification of its own.
 - Switch to **Inbox** in the header to see only the tasks that need you, grouped by how much they block (Asking, Failed, Feedback, Draft, Ready to merge), oldest first. Click a row to open the session that's asking, the latest feedback session or the PR. **Workflow: Next task that needs me** (`mod+shift+j`) opens the top item from anywhere.
 
   ![The Inbox view: tasks that need you, grouped under Feedback, Draft and Ready to merge, each row showing the issue, PR title and next step.](docs/inbox.png)
@@ -148,6 +149,6 @@ Editing `src/*.ts` hot-reloads the server part. The coordinator resumes from sto
 | `src/coordinator.ts`, `src/store.ts` | The single writer of task state, backed by `ctx.storage`. |
 | `src/engine.ts` | Initializing → Implementing: worktree, branch, session, retry and recovery. |
 | `src/poller.ts`, `src/github.ts`, `src/evaluate.ts` | PR polling and the status rules. |
-| `src/lifecycle.ts` | Hooks, feedback sessions, cleanup and abandon. |
+| `src/lifecycle.ts` | Hooks, feedback and ad-hoc sessions, cleanup and abandon. |
 | `src/rpc.ts` | The RPC contract shared by the server and the GUI. |
 | `src/gui.tsx`, `src/gui/` | The Desktop GUI: board, settings and notifications. `src/gui/servers.ts` holds the rules for showing several servers. |

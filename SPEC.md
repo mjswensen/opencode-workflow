@@ -37,6 +37,7 @@ The record holds:
 - `branch` as last observed
 - PR: number, URL, last head SHA
 - sessions: IDs and kind (`implement` / `feedback`)
+- `adhocSessions`: IDs of sessions the user started from the card
 - `lastFeedbackSha`, and for each hook the last SHA it ran on
 - warnings, the last error and its output tail
 - timestamps
@@ -132,6 +133,16 @@ Initializing → Implementing is one-way. From Implementing on, once a PR exists
   - It clears the flag when the session is busy again, the head SHA changes, or a newer feedback session starts. `isFeedbackStalled` in `feedback.ts` ignores a stale flag at once, before the watcher clears it.
   - It follows `session.status` and `session.idle` events. A sweep every 15 seconds, also run at startup, reads each session's activity from `session.get` (`time.busy` newer than `time.idle` means busy). The sweep catches missed events and recalculates the flag after a restart.
 
+#### Ad-hoc sessions
+- **What:** the card's **Ask in a new session** action (`startAdhocSession`) starts an empty session in the task's worktree, for example to ask about the diff. It needs a worktree and a task that hasn't ended.
+  - Title: `<issueID> · Ask`
+  - Metadata: `kind: "adhoc"`
+  - The project's agent and model, if set. No prompt is sent.
+- **No bearing on state:** they never affect the status, card color, next step, inbox or notifications. They're stored in `adhocSessions`, apart from `sessions`, so none of those rules see them, and a version without the field still reads the record.
+- **Queued:** creation runs in the `Lifecycle` queue, so it waits for a running hook and is refused if the task has ended by its turn.
+- **Failures:** returned to the caller and shown as a toast. The task isn't changed.
+- The session shares the worktree with the other agents, so edits or pushes it makes have their usual effect on the PR and on cleanup.
+
 ### 6. Hooks
 - **Keys:** every status and every Refining sub-status (`awaiting_ci`, `responding_to_feedback`, `awaiting_review`) can have an optional **on-enter script** per project. Empty means skip.
 - **When:** a hook runs when the task enters its key. Entering a Refining sub-status from another status runs both the `refining` hook and the sub-status hook.
@@ -165,6 +176,7 @@ Abandon asks for confirmation.
 - `retryTask`
 - `abandonTask`
 - `startFeedbackSession`
+- `startAdhocSession`, which also returns the new `sessionID` so the GUI can open it
 - `rerunHook`
 - `refreshTask`
 - `deleteTask`, which removes only the record and leaves the worktree and sessions alone
@@ -230,20 +242,21 @@ The GUI part lives in `src/gui.tsx` and `src/gui/`. It's built with Vite to `dis
   - the feedback list
   - the failure (expandable, with output)
   - any polling error and the last 3 warnings
-  - session buttons, which open the session's tab and close the board
-- **Cards waiting on the user** get a colored border and tint from the `--v2-state-*` variables: Draft (info), Responding to feedback (warning), Ready to merge (success) and Failed (danger). A Responding to feedback card whose feedback session stopped without pushing is purple instead (`feedback_stalled`). A card whose sessions have an open question or permission prompt is orange (`--v2-orange-100`/`300`, or `1200`/`900` in the dark scheme) whatever its status. The window task store reads these from each server's synced data (`ctx.servers.get(server).data`, `session.form` and `session.permission`) for every open task, whether or not the window is open. It fetches each session's lists once per connection and then follows events. `attentionOf` in `labels.ts` defines this set, and the notifications below use the same function, without the question case.
+  - session buttons, which open the session's tab and close the board. Ad-hoc sessions come last, as "Ask N"; one with an open question or permission prompt gets an orange dot on its button, and the card's color doesn't change
+- **Cards waiting on the user** get a colored border and tint from the `--v2-state-*` variables: Draft (info), Responding to feedback (warning), Ready to merge (success) and Failed (danger). A Responding to feedback card whose feedback session stopped without pushing is purple instead (`feedback_stalled`). A card whose workflow sessions (not ad-hoc ones) have an open question or permission prompt is orange (`--v2-orange-100`/`300`, or `1200`/`900` in the dark scheme) whatever its status. The window task store reads these from each server's synced data (`ctx.servers.get(server).data`, `session.form` and `session.permission`) for every open task, whether or not the window is open. It fetches each session's lists once per connection and then follows events. `attentionOf` in `labels.ts` defines this set, and the notifications below use the same function, without the question case.
 - **Next step footer:** each card waiting on the user ends with a footer naming what to do next. The text comes from `nextStep` in `labels.ts`, which the inbox shares: answer the question, or approve or deny the permission request, in the named session (for example "Feedback 1"); fix the problem, then retry (Failed); review the draft PR and mark it ready (Draft); check that the feedback session fixes what the PR needs (Responding to feedback); check the reply of a feedback session that finished without pushing; merge the PR (Ready to merge). Offline cards show no footer, matching their color.
 - **Card actions** (in a menu):
   - Check now
   - Retry (when the task has Failed)
   - Start feedback session
+  - Ask in a new session, which opens and focuses the session and closes the board
   - Re-run the current hook
   - Abandon… (with a destructive confirmation)
   - Remove from board (ended tasks only)
 - **Window task store** (`src/gui/tasks.ts`): each window keeps a copy of every task on every server it lists.
   - It follows `ctx.servers.list()`. For each connected server it calls `server.client.rpc(Workflow)`: `ensureRunning`, then `listTasks`, then follows `taskUpdated` and `taskRemoved`. Events are live only and `events.on` ends when the stream drops, so it resubscribes and reloads whenever the server reconnects or its `client` changes.
   - Tasks are keyed `${serverID}\n${taskID}` and carry the ID of the server they were loaded from. That server is the task's server for every action. It isn't stored in the task, because each client names the same server differently (`"sidecar"` locally, a URL elsewhere).
-  - It shows a toast on every status change, and opens each session the coordinator starts as a background tab on the task's server.
+  - It shows a toast on every status change, and opens each implementation or feedback session the coordinator starts as a background tab on the task's server.
   - It calls `ctx.attention.notify` on entering Draft, Responding to feedback, Ready to merge or Failed, and once each time a feedback session stops without pushing. It compares against a plain copy of the previous task, because `reconcile` updates the stored task in place. The notification ID includes the server ID and is unique per change, so only one window notifies.
 - **Several servers:** the rules live in `src/gui/servers.ts`, which is unit-tested.
   - **No plugin:** when `ensureRunning` fails with an RPC error, the server is skipped silently and tried again on its next connect. Other failures show a banner naming the server.

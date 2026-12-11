@@ -240,7 +240,7 @@ export function createTaskStore(ctx: Ctx) {
       if (!data) continue
       let seen = synced.get(data)
       if (!seen) synced.set(data, (seen = new Set()))
-      for (const { id } of entry.task.sessions) {
+      for (const { id } of [...entry.task.sessions, ...(entry.task.adhocSessions ?? [])]) {
         if (seen.has(id)) continue
         seen.add(id)
         data.session.form.sync(id).catch(() => undefined)
@@ -248,19 +248,22 @@ export function createTaskStore(ctx: Ctx) {
       }
     }
   })
+  /** What a session is waiting for the user to answer, if anything. A question comes before a permission prompt. */
+  const askingKind = (entry: ServerTask, sessionID: string): Asking["kind"] | undefined => {
+    const data = isOpen(entry) ? ctx.servers.get(entry.server)?.data : undefined
+    if (data?.session.form.list(sessionID)?.length) return "question"
+    if (data?.session.permission.list(sessionID)?.length) return "permission"
+    return undefined
+  }
   // When this window first saw each task asking, to order the inbox. Kept while the same session asks the same way.
   let askingSeen = new Map<string, Asking>()
   const asking = createMemo(() => {
     const result = new Map<string, Asking>()
     for (const entry of tasks()) {
-      const data = isOpen(entry) ? ctx.servers.get(entry.server)?.data : undefined
-      if (!data) continue
-      // The latest session asking is the most relevant one to open.
+      // The latest session asking is the most relevant one to open. Ad-hoc sessions only mark their own button.
       for (const { id } of [...entry.task.sessions].reverse()) {
-        const permission = (data.session.permission.list(id)?.length ?? 0) > 0
-        const question = (data.session.form.list(id)?.length ?? 0) > 0
-        if (!permission && !question) continue
-        const kind = question ? "question" : "permission"
+        const kind = askingKind(entry, id)
+        if (!kind) continue
         const previous = askingSeen.get(entry.key)
         const since = previous?.sessionID === id && previous.kind === kind ? previous.since : Date.now()
         result.set(entry.key, { sessionID: id, kind, since })
@@ -285,6 +288,7 @@ export function createTaskStore(ctx: Ctx) {
     tasks,
     /** The open question or permission prompt a task's sessions have, by `ServerTask.key`. */
     asking: (key: string) => asking().get(key),
+    askingKind,
     inbox,
     servers,
     /** Shown servers that are connected now, so they can take new tasks and settings. */
