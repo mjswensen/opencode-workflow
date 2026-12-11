@@ -437,6 +437,17 @@
   cursor: default;
   color: var(--v2-text-text-faint);
 }
+/* An ad-hoc session with an open question or permission prompt. The card itself keeps its color. */
+.ocwf-session[data-waiting]::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 5px;
+  border-radius: 50%;
+  vertical-align: middle;
+  background: var(--v2-orange-900);
+}
 
 /* Settings */
 .ocwf-textarea {

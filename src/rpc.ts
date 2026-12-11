@@ -63,6 +63,12 @@ export const Workflow = Rpc.define({
       output: z.object({ task: Task }),
       errors: { not_found: TaskRef, invalid_state: z.object({ status: z.string() }) },
     },
+    /** Starts an empty session in the task's worktree, linked on its card. Doesn't affect the task's state. */
+    startAdhocSession: {
+      input: TaskRef,
+      output: z.object({ task: Task, sessionID: z.string() }),
+      errors: { not_found: TaskRef, invalid_state: z.object({ status: z.string() }) },
+    },
     /** Runs a hook again; defaults to the task's current sub-status or status. */
     rerunHook: {
       input: z.object({ taskID: z.string(), hook: HookKey.optional() }),

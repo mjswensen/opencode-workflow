@@ -58,6 +58,10 @@ export const TaskSession = z.object({
 })
 export type TaskSession = z.infer<typeof TaskSession>
 
+/** A session the user started from the card, for example to ask about the diff. */
+export const AdhocSession = z.object({ id: z.string(), createdAt: z.number() })
+export type AdhocSession = z.infer<typeof AdhocSession>
+
 /** The Initializing/Implementing step that failed; Retry resumes from it. */
 export const FailedStep = z.enum(["worktree", "branch", "session"])
 export type FailedStep = z.infer<typeof FailedStep>
@@ -103,6 +107,11 @@ export const Task = z.object({
   /** The last polling error; cleared by the next successful poll. */
   pollError: z.string().optional(),
   sessions: z.array(TaskSession),
+  /**
+   * Linked on the card and archived with the task, but never part of its state. Kept apart from `sessions` so that
+   * status, attention and feedback rules can't pick them up, and so older versions still read the record.
+   */
+  adhocSessions: z.array(AdhocSession).optional(),
   lastFeedbackSha: z.string().optional(),
   /**
    * The latest feedback session went idle without pushing: the PR head is still the one it started on. Only honored

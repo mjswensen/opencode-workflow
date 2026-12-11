@@ -111,6 +111,8 @@ export default Plugin.define({
           ["not_found", "invalid_state"] as const,
           context.error,
         ),
+      startAdhocSession: ({ taskID }, context) =>
+        declared(() => lifecycle.startAdhocSession(taskID), ["not_found", "invalid_state"] as const, context.error),
       rerunHook: ({ taskID, hook }, context) =>
         declared(
           async () => ({ task: await lifecycle.rerunHook(taskID, hook) }),

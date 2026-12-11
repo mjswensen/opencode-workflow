@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { Coordinator } from "../src/coordinator.js"
+import { attentionOf } from "../src/gui/labels.js"
 import { Lifecycle } from "../src/lifecycle.js"
 import { PortError } from "../src/ports.js"
 import type { Settings, Task } from "../src/schema.js"
@@ -177,6 +178,79 @@ describe("feedback sessions", () => {
   test("can't be started by hand without a PR", async () => {
     const { lifecycle, id } = await setup()
     expect((await rejection(lifecycle.startFeedbackSession(id))).type).toBe("invalid_state")
+  })
+})
+
+describe("ad-hoc sessions", () => {
+  test("are linked to the task without changing its state or sending a prompt", async () => {
+    const { ports, move, current, lifecycle, id, prAt } = await setup({
+      agent: "build",
+      feedbackPrompt: "Fix it",
+      hooks: { refining: "echo r", responding_to_feedback: "echo f" },
+    })
+    await move({ status: "refining", subStatus: "responding_to_feedback", pr: prAt("sha1") })
+    await move({ stalledFeedback: { sessionID: "ses_2", headSha: "sha1", at: 5 } })
+    const before = current()
+    const { scripts, prompts } = structuredClone({ scripts: ports.scripts, prompts: ports.prompts })
+
+    const { sessionID } = await lifecycle.startAdhocSession(id)
+    await lifecycle.idle()
+
+    expect(ports.sessions.at(-1)).toMatchObject({ id: sessionID, directory: WT, title: "ENG-1 · Ask", agent: "build" })
+    const { adhocSessions, updatedAt, ...after } = current()
+    const { updatedAt: _, ...rest } = before
+    expect(adhocSessions).toEqual([{ id: sessionID, createdAt: expect.any(Number) }])
+    expect(after).toEqual(rest)
+    expect(attentionOf(current())).toBe("feedback_stalled")
+    expect(ports.scripts).toEqual(scripts)
+    expect(ports.prompts).toEqual(prompts)
+  })
+
+  test("are archived when the task ends, even if the worktree's sessions can't be listed", async () => {
+    const { ports, move, lifecycle, id } = await setup()
+    const { sessionID } = await lifecycle.startAdhocSession(id)
+    ports.listOpenSessions = async () => {
+      throw new PortError("unavailable")
+    }
+    await move({ status: "closed" })
+    expect([...ports.archived].sort()).toEqual(["ses_impl", sessionID].sort())
+  })
+
+  test("a failure to create one is reported and leaves the task unchanged", async () => {
+    const { ports, current, lifecycle, id } = await setup()
+    const before = current()
+    ports.failSession = new PortError("location unavailable")
+    expect((await rejection(lifecycle.startAdhocSession(id))).message).toBe("location unavailable")
+    expect(current()).toEqual(before)
+  })
+
+  test("need an open task with a worktree", async () => {
+    const ended = await setup()
+    await ended.move({ status: "complete" })
+    expect((await rejection(ended.lifecycle.startAdhocSession(ended.id))).type).toBe("invalid_state")
+
+    const bare = await setup()
+    await bare.move({ worktreeDirectory: undefined })
+    expect((await rejection(bare.lifecycle.startAdhocSession(bare.id))).type).toBe("invalid_state")
+  })
+
+  test("aren't created if the task ends while the request waits for a hook", async () => {
+    const { ports, coordinator, lifecycle, id } = await setup({ hooks: { draft: "sleep" } })
+    const started = Promise.withResolvers<void>()
+    const finish = Promise.withResolvers<void>()
+    ports.runScript = async () => {
+      started.resolve()
+      await finish.promise
+      return { exitCode: 0, stdout: "", stderr: "", timedOut: false }
+    }
+    await coordinator.updateTask(id, (t) => ({ ...t, status: "draft" }))
+    await started.promise
+    const request = rejection(lifecycle.startAdhocSession(id))
+    await coordinator.updateTask(id, (t) => ({ ...t, status: "closed" }))
+    finish.resolve()
+    expect((await request).type).toBe("invalid_state")
+    await lifecycle.idle()
+    expect(ports.sessions).toHaveLength(1)
   })
 })
 

@@ -453,6 +453,14 @@ function useTaskActions(props: { ctx: Ctx; store: TaskStore; entry: ServerTask; 
         onSelect: () => void run("Could not start a feedback session", () => rpc().startFeedbackSession(taskID())),
       })
     }
+    if (!ended() && t.worktreeDirectory) {
+      items.push({
+        label: "Ask in a new session",
+        icon: "new-session",
+        onSelect: () =>
+          void run("Could not start a session", async () => openSession((await rpc().startAdhocSession(taskID())).sessionID)),
+      })
+    }
     if (!ended()) {
       const hook = t.subStatus ?? t.status
       items.push({
@@ -580,7 +588,7 @@ function Card(props: {
       <Show when={task().pollError}>{(message) => <p class="ocwf-warning">Can't check GitHub: {message()}</p>}</Show>
       <For each={task().warnings.slice(-3)}>{(warning) => <p class="ocwf-warning">{warning}</p>}</For>
 
-      <Show when={task().sessions.length}>
+      <Show when={task().sessions.length || task().adhocSessions?.length}>
         <div class="ocwf-sessions">
           <For each={task().sessions}>
             {(session, index) => (
@@ -588,6 +596,26 @@ function Card(props: {
                 {session.kind === "implement" ? "Implement" : `Feedback ${index()}`}
               </button>
             )}
+          </For>
+          <For each={task().adhocSessions}>
+            {(session, index) => {
+              const waiting = () => {
+                const kind = props.store.askingKind(props.entry, session.id)
+                return kind && (kind === "question" ? "Waiting for your answer" : "Waiting for your permission")
+              }
+              return (
+                <button
+                  type="button"
+                  class="ocwf-session"
+                  data-waiting={waiting() ? "" : undefined}
+                  title={waiting()}
+                  onClick={() => openSession(session.id)}
+                  disabled={ended() || !online()}
+                >
+                  Ask {index() + 1}
+                </button>
+              )
+            }}
           </For>
         </div>
       </Show>
