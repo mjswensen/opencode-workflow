@@ -11,6 +11,8 @@ You give it an issue ID. It then:
 - runs your hook scripts as the task changes status;
 - archives the sessions and removes the worktree when the PR is merged or closed.
 
+![The Workflow board: one column per status. The Draft, Refining and Ready to merge cards are tinted because they need you, and each ends with a footer naming the next step.](docs/board.png)
+
 [SPEC.md](SPEC.md) has the full design.
 
 ## Requirements
@@ -49,6 +51,9 @@ If the plugin's server part was already loaded before you added the GUI part, re
 - Click **New task**, pick a project, and enter an issue ID. The task appears in **Initializing** and moves along by itself.
 - When the plugin starts a session (implementation or feedback), the session opens in a background tab so you can watch it. You can also click a card's session buttons to open its sessions. The **⋯** menu has Check now, Retry, Start feedback session, Re-run hook, Abandon and Remove from board.
 - Toasts announce status changes. Cards that need you are colored, and a system notification fires when a task enters one of these statuses: Draft (blue, review the PR and mark it ready), Responding to feedback (amber), Ready to merge (green) or Failed (red). A card turns orange, whatever its status, while one of its sessions is waiting for you to answer a question or a permission prompt; that one has no notification of its own.
+- Switch to **Inbox** in the header to see only the tasks that need you, grouped by how much they block (Asking, Failed, Feedback, Draft, Ready to merge), oldest first. Click a row to open the session that's asking, the latest feedback session or the PR. **Workflow: Next task that needs me** (`mod+shift+j`) opens the top item from anywhere.
+
+  ![The Inbox view: tasks that need you, grouped under Feedback, Draft and Ready to merge, each row showing the issue, PR title and next step.](docs/inbox.png)
 
 ## Using several machines
 
