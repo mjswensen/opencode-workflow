@@ -10,6 +10,17 @@ import type { TaskStore } from "./tasks.js"
 
 type Ctx = Parameters<Plugin.Setup>[0]
 
+/** The enabled chat models in a project's directory, as `provider/model` options sorted by provider then name. */
+async function listModels(ctx: Ctx, serverID: string, directory: string) {
+  const server = ctx.servers.get(serverID)
+  if (!server) throw new Error(`The server ${serverID} isn't listed`)
+  const { data } = await server.client.model.list({ location: { directory }, types: ["chat"] })
+  return data
+    .filter((m) => m.enabled)
+    .sort((a, b) => a.providerID.localeCompare(b.providerID) || a.name.localeCompare(b.name))
+    .map((m) => ({ value: `${m.providerID}/${m.id}`, label: `${m.name} · ${m.providerID}` }))
+}
+
 export function SettingsView(props: { ctx: Ctx; store: TaskStore }) {
   const ui = props.ctx.ui
   const store = props.store
@@ -23,6 +34,15 @@ export function SettingsView(props: { ctx: Ctx; store: TaskStore }) {
   }
   const [projects] = createResource(server, (id) => listProjects(props.ctx, id).catch(() => []))
   const [projectID, setProjectID] = createSignal<string>()
+  // The chat models the server offers in the chosen project, as `provider/model`.
+  const [models] = createResource(
+    () => {
+      const serverID = server()
+      const project = projects()?.find((p) => p.id === projectID())
+      return serverID && project ? { serverID, directory: project.directory } : undefined
+    },
+    ({ serverID, directory }) => listModels(props.ctx, serverID, directory).catch(() => []),
+  )
   const [form, setForm] = createStore<Form>(toForm({}))
   const [loading, setLoading] = createSignal(false)
   const [saving, setSaving] = createSignal(false)
@@ -77,14 +97,23 @@ export function SettingsView(props: { ctx: Ctx; store: TaskStore }) {
     </div>
   )
   const textarea = (key: "implementationPrompt" | "feedbackPrompt", label: string, placeholder: string) => (
-    <textarea
-      class="ocwf-textarea"
-      aria-label={label}
-      placeholder={placeholder}
-      value={form[key]}
-      onInput={(e) => setForm(key, e.currentTarget.value)}
-    />
+    <div class="ocwf-settings-field">
+      <textarea
+        class="ocwf-textarea"
+        aria-label={label}
+        placeholder={placeholder}
+        value={form[key]}
+        onInput={(e) => setForm(key, e.currentTarget.value)}
+      />
+    </div>
   )
+  // A saved model the server no longer lists stays selectable, so opening settings doesn't silently drop it.
+  const modelOptions = () => {
+    const list = models() ?? []
+    const saved = form.model
+    const options = [{ value: "", label: "OpenCode's default" }, ...list]
+    return saved && !list.some((m) => m.value === saved) ? [...options, { value: saved, label: `${saved} (unavailable)` }] : options
+  }
 
   return (
     <ui.SettingsLayout
@@ -143,12 +172,10 @@ export function SettingsView(props: { ctx: Ctx; store: TaskStore }) {
           <ui.SettingsRow id="workflow-agent" title="Agent" description="The agent for new sessions.">
             {field("agent", "Agent", "build")}
           </ui.SettingsRow>
-          <ui.SettingsRow
-            id="workflow-model"
-            title="Model"
-            description="provider/model for new sessions, as listed by `opencode models`. Empty uses your default."
-          >
-            {field("model", "Model", "provider/model")}
+          <ui.SettingsRow id="workflow-model" title="Model" description="The model for new sessions.">
+            <div class="ocwf-settings-field">
+              <ui.Select label="Model" value={form.model} onChange={(v) => setForm("model", v)} options={modelOptions()} />
+            </div>
           </ui.SettingsRow>
         </ui.SettingsSection>
 

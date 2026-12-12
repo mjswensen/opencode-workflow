@@ -76,7 +76,7 @@ Open **Settings → Workflow** and pick a project (and the server, if you have m
 | --- | --- |
 | Implementation prompt | Sent to the new implementation session. `{{issueId}}`, `{{branch}}`. |
 | Feedback prompt | Sent to each feedback session. `{{issueId}}`, `{{prNumber}}`, `{{prUrl}}`, `{{branch}}`, `{{feedback}}` (a bulleted list of reasons). |
-| Agent / Model | For new sessions. The model is written as `provider/model`, as listed by `opencode models`. Empty uses your default. |
+| Agent / Model | For new sessions. Pick the model from the ones the server offers for the project. "OpenCode's default" uses your default. |
 | Branch name | `git switch -c` right after the worktree is created, for example `ms/{{issueId}}`. Empty leaves HEAD detached. |
 | Base ref | Where the worktree starts, for example `origin/main`. Nothing is fetched. Empty means the main checkout's `HEAD`. |
 | Issue ID pattern | A regex the issue ID must match. Default `^[A-Za-z0-9._-]+$`. |
