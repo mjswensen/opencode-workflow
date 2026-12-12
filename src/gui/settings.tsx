@@ -10,6 +10,10 @@ import type { TaskStore } from "./tasks.js"
 
 type Ctx = Parameters<Plugin.Setup>[0]
 
+// The select treats an empty value as no choice and shows a blank, so the default option needs a real value. Model
+// values are always `provider/model`, so one without a slash can't collide.
+const DEFAULT_MODEL = "default"
+
 /** The enabled chat models in a project's directory, as `provider/model` options sorted by provider then name. */
 async function listModels(ctx: Ctx, serverID: string, directory: string) {
   const server = ctx.servers.get(serverID)
@@ -111,7 +115,7 @@ export function SettingsView(props: { ctx: Ctx; store: TaskStore }) {
   const modelOptions = () => {
     const list = models() ?? []
     const saved = form.model
-    const options = [{ value: "", label: "OpenCode's default" }, ...list]
+    const options = [{ value: DEFAULT_MODEL, label: "OpenCode's default" }, ...list]
     return saved && !list.some((m) => m.value === saved) ? [...options, { value: saved, label: `${saved} (unavailable)` }] : options
   }
 
@@ -174,7 +178,12 @@ export function SettingsView(props: { ctx: Ctx; store: TaskStore }) {
           </ui.SettingsRow>
           <ui.SettingsRow id="workflow-model" title="Model" description="The model for new sessions.">
             <div class="ocwf-settings-field">
-              <ui.Select label="Model" value={form.model} onChange={(v) => setForm("model", v)} options={modelOptions()} />
+              <ui.Select
+                label="Model"
+                value={form.model || DEFAULT_MODEL}
+                onChange={(v) => setForm("model", v === DEFAULT_MODEL ? "" : v)}
+                options={modelOptions()}
+              />
             </div>
           </ui.SettingsRow>
         </ui.SettingsSection>
