@@ -19,10 +19,16 @@ async function listModels(ctx: Ctx, serverID: string, directory: string) {
   const server = ctx.servers.get(serverID)
   if (!server) throw new Error(`The server ${serverID} isn't listed`)
   const { data } = await server.client.model.list({ location: { directory }, types: ["chat"] })
-  return data
+  const models = data
     .filter((m) => m.enabled)
-    .sort((a, b) => a.providerID.localeCompare(b.providerID) || a.name.localeCompare(b.name))
-    .map((m) => ({ value: `${m.providerID}/${m.id}`, label: `${m.name} · ${m.providerID}` }))
+    .sort((a, b) => a.providerID.localeCompare(b.providerID) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+  // A provider can list several IDs under one name; name those by their ID so the choices can be told apart.
+  const counts = new Map<string, number>()
+  for (const m of models) counts.set(`${m.providerID}\n${m.name}`, (counts.get(`${m.providerID}\n${m.name}`) ?? 0) + 1)
+  return models.map((m) => {
+    const name = counts.get(`${m.providerID}\n${m.name}`)! > 1 ? `${m.name} (${m.id})` : m.name
+    return { value: `${m.providerID}/${m.id}`, label: `${name} · ${m.providerID}` }
+  })
 }
 
 export function SettingsView(props: { ctx: Ctx; store: TaskStore }) {
