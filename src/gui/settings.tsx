@@ -1,5 +1,5 @@
 import type { Plugin } from "@opencode/plugin/gui"
-import { createEffect, createResource, createSignal, For, on, Show } from "solid-js"
+import { createEffect, createResource, createSignal, For, on, onCleanup, Show } from "solid-js"
 import { createStore, reconcile } from "solid-js/store"
 import { HookKey } from "../schema.js"
 import { listProjects } from "./board.js"
@@ -13,6 +13,9 @@ type Ctx = Parameters<Plugin.Setup>[0]
 // The select treats an empty value as no choice and shows a blank, so the default option needs a real value. Model
 // values are always `provider/model`, so one without a slash can't collide.
 const DEFAULT_MODEL = "default"
+
+// How often the auto-start status is refreshed while Settings is open.
+const AUTO_START_REFRESH_MS = 10_000
 
 /** The enabled chat models in a project's directory, as `provider/model` options sorted by provider then name. */
 async function listModels(ctx: Ctx, serverID: string, directory: string) {
@@ -53,6 +56,22 @@ export function SettingsView(props: { ctx: Ctx; store: TaskStore }) {
     },
     ({ serverID, directory }) => listModels(props.ctx, serverID, directory).catch(() => []),
   )
+  // The project's latest auto-start run. A server without auto-start fails the call; it then shows nothing.
+  const [autoStart, { refetch: refetchAutoStart }] = createResource(
+    () => {
+      const serverID = server()
+      const id = projectID()
+      return serverID && id ? { serverID, id } : undefined
+    },
+    ({ serverID, id }) =>
+      store
+        .rpc(serverID)
+        .getAutoStartStatus({ projectID: id })
+        .then((r) => r.status)
+        .catch(() => undefined),
+  )
+  const refresh = setInterval(() => void refetchAutoStart(), AUTO_START_REFRESH_MS)
+  onCleanup(() => clearInterval(refresh))
   const [form, setForm] = createStore<Form>(toForm({}))
   const [loading, setLoading] = createSignal(false)
   const [saving, setSaving] = createSignal(false)
@@ -91,9 +110,15 @@ export function SettingsView(props: { ctx: Ctx; store: TaskStore }) {
     setError(undefined)
     setSaving(true)
     try {
-      const { settings } = await store.rpc(serverID).saveSettings({ projectID: id, settings: fromForm(form) })
+      // The server part can't list projects, so the directory travels with the settings for auto-start to run in.
+      const directory = projects()?.find((p) => p.id === id)?.directory
+      const { settings } = await store.rpc(serverID).saveSettings({
+        projectID: id,
+        settings: { ...fromForm(form), ...(directory ? { projectDirectory: directory } : {}) },
+      })
       setForm(reconcile(toForm(settings)))
       props.ctx.toast.show({ variant: "success", title: "Workflow settings saved" })
+      void refetchAutoStart()
     } catch (e) {
       setError(errorMessage(e))
     } finally {
@@ -106,7 +131,7 @@ export function SettingsView(props: { ctx: Ctx; store: TaskStore }) {
       <ui.TextInput label={label} placeholder={placeholder} value={form[key]} onInput={(v) => setForm(key, v)} />
     </div>
   )
-  const textarea = (key: "implementationPrompt" | "feedbackPrompt", label: string, placeholder: string) => (
+  const textarea = (key: "implementationPrompt" | "feedbackPrompt" | "autoStartCommand", label: string, placeholder: string) => (
     <div class="ocwf-settings-field">
       <textarea
         class="ocwf-textarea"
@@ -212,6 +237,44 @@ export function SettingsView(props: { ctx: Ctx; store: TaskStore }) {
           </ui.SettingsRow>
           <ui.SettingsRow id="workflow-ci-poll" title="CI poll interval" description="Seconds between checks while CI runs.">
             {field("ciPollIntervalSeconds", "CI poll interval", "20")}
+          </ui.SettingsRow>
+        </ui.SettingsSection>
+
+        <ui.SettingsSection
+          title="Auto-start"
+          footer={
+            <Show when={form.autoStartCommand.trim() ? autoStart() : undefined}>
+              {(status) => (
+                <div class="ocwf-autostart-status">
+                  <Show
+                    when={status().error}
+                    fallback={<p class="ocwf-muted">Last run {new Date(status().at).toLocaleTimeString()}: OK</p>}
+                  >
+                    {(error) => (
+                      <details class="ocwf-error">
+                        <summary>
+                          {new Date(status().at).toLocaleTimeString()}: {error().message}
+                        </summary>
+                        <Show when={error().output}>{(output) => <pre>{output()}</pre>}</Show>
+                      </details>
+                    )}
+                  </Show>
+                  <Show when={status().invalidIDs.length}>
+                    <p class="ocwf-warning">
+                      Skipped IDs that don't match the issue ID pattern: {status().invalidIDs.join(", ")}
+                    </p>
+                  </Show>
+                </div>
+              )}
+            </Show>
+          }
+        >
+          <ui.SettingsRow
+            id="workflow-auto-start"
+            title="Auto-start command"
+            description="Prints the IDs of issues to start tasks for, one per line. Runs in the project folder on every poll. Each issue starts once: an issue that has had a task in this project, even an ended one, is skipped."
+          >
+            {textarea("autoStartCommand", "Auto-start command", "gh issue list --label agent-ready --json number --jq '.[].number'")}
           </ui.SettingsRow>
         </ui.SettingsSection>
 

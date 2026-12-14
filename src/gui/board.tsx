@@ -519,6 +519,11 @@ function Card(props: {
         <ProjectAvatar ui={ui} name={props.project.name} icon={props.project.icon} />
         <Show when={props.badge}>{(name) => <span class="ocwf-server">{name()}</span>}</Show>
         <strong class="ocwf-issue">{task().issueID}</strong>
+        <Show when={task().autoStarted}>
+          <span class="ocwf-auto" title="Started by the project's auto-start command">
+            auto-started
+          </span>
+        </Show>
         <span class="ocwf-spacer" />
         <Show when={!online()}>
           <span class="ocwf-chip ocwf-offline">Offline</span>

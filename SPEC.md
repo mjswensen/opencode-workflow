@@ -21,6 +21,7 @@ Source draft: Notion page "OpenCode workflow plugin". This file is the agreed de
 - **Storage** (`ctx.storage`, global per plugin ID):
   - `task/<projectID>/<issueID>/<createdAt>`: the task record. Its task ID is the part after `task/`. The `createdAt` suffix keeps a later task for the same issue separate from an ended one.
   - `settings/<projectID>`: the project's settings.
+  - `autostarted/<projectID>`: the issue IDs auto-start has started a task for, so a removed task doesn't start again.
   - `instance`: the coordinator's `instanceID`, a random ID made on first start and kept.
 - **Core logic:** a pure function `(task, prSnapshot, settings) → { status, subStatus, actions, hooks }`, unit-tested with `bun test`. `gh`, `git`, shell execution and `ctx` sit behind small adapters that tests replace. The GUI's pure rules (`labels.ts`, `settings-form.ts`, `servers.ts`) are unit-tested; the rest of the GUI is tested by hand.
 - **Shell execution:**
@@ -32,6 +33,7 @@ Source draft: Notion page "OpenCode workflow plugin". This file is the agreed de
 
 The record holds:
 - identity: `projectID`, project directory, `issueID`
+- `autoStarted`, when the auto-start command created the task
 - state: `status`, `subStatus`
 - `worktreeDirectory` (the path OpenCode returns, which may carry a `-N` suffix)
 - `branch` as last observed
@@ -66,6 +68,15 @@ Initializing → Implementing is one-way. From Implementing on, once a PR exists
 - The user enters an issue ID and picks a project. The picker uses `ctx.client.project.list` and defaults to the project of the focused session tab.
 - The issue ID is an opaque string. It must match the project's ID pattern, default `^[A-Za-z0-9._-]+$`.
 - A new task is refused if that project already has a task for the same issue ID that isn't Complete, Closed or Abandoned.
+
+### 1a. Auto-start
+- **Setting:** the project's **Auto-start command**, a shell script that prints issue IDs, one per line. Empty turns auto-start off.
+- **When:** an `AutoStarter` loop in the coordinator runs each project's command once per poll interval (`pollIntervalSeconds`, default 60). It uses the login shell, the project directory as the working directory, `PROJECT_DIR` in the environment and the script timeout.
+- **Project directory:** the server part can't list projects, so the GUI sends `projectDirectory` with every `saveSettings`. A save without it keeps the stored one. With none stored, the directory of one of the project's tasks is used; with neither, the run reports an error.
+- **Parsing** (`parseIssueIDs`): lines are trimmed, blank ones are dropped, and each ID is kept once. IDs that don't match the project's issue ID pattern are skipped.
+- **Creating:** each valid ID creates a task the same way New task does, through `createTask` with `autoStarted`. In that mode the coordinator also refuses an issue that has **any** task in the project, ended ones included, or is listed in `autostarted/<projectID>`, and records the ID there in the same write. Each ID therefore starts one task, across restarts and after the task is removed from the board. New task still works for such an issue.
+- **Failures:** a non-zero exit, a timeout or a spawn failure is recorded with the tail of stderr and stdout; that run's output isn't used. Neither failures nor invalid IDs stop the loop.
+- **Status:** the latest run per project, in memory: when it ran, the error, and the invalid IDs of the latest successful run (each once). `getAutoStartStatus` returns it, and Settings shows it.
 
 ### 2. Initializing
 1. Call `ctx.worktree.create({ projectID, name: issueID, branch: baseRef || undefined })`.
@@ -182,6 +193,7 @@ Abandon asks for confirmation.
 - `deleteTask`, which removes only the record and leaves the worktree and sessions alone
 - `getSettings`
 - `saveSettings`
+- `getAutoStartStatus`, the project's latest auto-start run; missing while auto-start is off or hasn't run
 
 **Events:** `taskUpdated { task, previousStatus? }` and `taskRemoved { taskID }`.
 
@@ -206,6 +218,7 @@ Settings are per project, with no global defaults. Any value left empty or unset
 - Polling interval and Awaiting CI polling interval
 - Issue ID pattern
 - Script timeout
+- Auto-start command
 
 ## GUI (Desktop, `@opencode/plugin/gui`)
 
@@ -236,7 +249,7 @@ The GUI part lives in `src/gui.tsx` and `src/gui/`. It's built with Vite to `dis
   - There's no duplicate-issue check across servers; the same project isn't expected on two machines.
   - Errors appear as toasts.
 - **Cards** show:
-  - the project avatar, then the server's name when cards from more than one server are on the board, then the issue ID
+  - the project avatar, then the server's name when cards from more than one server are on the board, then the issue ID, then an "auto-started" marker for tasks the auto-start command created
   - a sub-status chip (Refining) or an end-state chip
   - the PR link (opened externally) and the branch
   - the feedback list
@@ -267,7 +280,7 @@ The GUI part lives in `src/gui.tsx` and `src/gui/`. It's built with Vite to `dis
   - **Project filter:** lists the projects of every shown server, keyed by server and project ID, with the server's name after the project when more than one server is in use. Projects with tasks on the board come first, then the rest, each group by name (`projectFilterOptions` in `labels.ts`). A project with tasks shows their count after its name, as in "web (3)". Every column counts, whatever the filter. The count is plain text because `Ui.Select` options are strings. Projects of servers hidden in Settings › Servers are still listed, because plugins can't see that flag.
 - **Settings:** a `SettingsPage` named "Workflow".
   - It has a server picker (shown when more than one server is available, defaulting to the sidecar), a project picker for that server, defaulting to the focused session's project, and a Save action. Each coordinator stores the settings of its own projects; nothing is copied between machines.
-  - Its sections are Sessions (prompts, agent, model), Worktree (branch name, base ref, issue ID pattern), Polling, and Hooks (timeout plus one script per status and sub-status).
+  - Its sections are Sessions (prompts, agent, model), Worktree (branch name, base ref, issue ID pattern), Polling, Auto-start (the command, plus the latest run's error and output tail and any invalid IDs, refreshed every 10 seconds), and Hooks (timeout plus one script per status and sub-status).
   - Empty fields are saved as unset.
 
 ## Build order

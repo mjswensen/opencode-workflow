@@ -374,6 +374,15 @@
   background: var(--v2-background-bg-layer-02);
   color: var(--v2-text-text-muted);
 }
+/* Marks a task the project's auto-start command created. */
+.ocwf-auto {
+  white-space: nowrap;
+  border-radius: 4px;
+  padding: 0 5px;
+  font-size: 11px;
+  border: 1px solid var(--v2-border-border-base);
+  color: var(--v2-text-text-muted);
+}
 /* A card whose server is disconnected: kept, dimmed, with its actions off until the server reconnects. */
 .ocwf-card[data-offline] {
   opacity: 0.55;
@@ -472,4 +481,13 @@
 }
 .ocwf-settings-error {
   color: var(--v2-state-fg-danger);
+}
+.ocwf-muted {
+  margin: 0;
+  color: var(--v2-text-text-muted);
+}
+.ocwf-autostart-status {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }

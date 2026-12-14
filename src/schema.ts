@@ -45,8 +45,25 @@ export const Settings = z.object({
   ciPollIntervalSeconds: z.number().int().min(5).optional(),
   issueIdPattern: optionalText,
   scriptTimeoutSeconds: z.number().int().min(1).optional(),
+  /** Prints the IDs of issues to start tasks for, one per line. Run on every poll; empty turns auto-start off. */
+  autoStartCommand: optionalText,
+  /**
+   * The project's main checkout, where the auto-start command runs. Sent by the GUI when it saves, since the server
+   * part can't list projects. Kept when a save leaves it out.
+   */
+  projectDirectory: optionalText,
 })
 export type Settings = z.infer<typeof Settings>
+
+/** The latest auto-start run for a project, shown in Settings. */
+export const AutoStartStatus = z.object({
+  at: z.number(),
+  /** Why the command couldn't run or failed, with the tail of its output. */
+  error: z.object({ message: z.string(), output: z.string().optional() }).optional(),
+  /** Printed IDs that don't match the issue ID pattern; each is listed once. */
+  invalidIDs: z.array(z.string()),
+})
+export type AutoStartStatus = z.infer<typeof AutoStartStatus>
 
 export const SessionKind = z.enum(["implement", "feedback"])
 
@@ -95,6 +112,8 @@ export const Task = z.object({
   projectID: z.string(),
   projectDirectory: z.string(),
   issueID: z.string(),
+  /** Created by the project's auto-start command rather than New task. */
+  autoStarted: z.boolean().optional(),
   status: Status,
   subStatus: SubStatus.optional(),
   /** When the task entered its current status and sub-status. Missing on tasks stored before it was tracked. */
