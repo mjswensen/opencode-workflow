@@ -261,6 +261,21 @@ describe("GitHub parsing", () => {
     expect(snapshot?.ci).toBe("pending")
   })
 
+  test("marks a PR ready with gh, in the worktree, passing the number through the environment", async () => {
+    const calls: { command: string; cwd?: string; env?: Record<string, string> }[] = []
+    const exec: Exec = async ({ command, cwd, env }) => {
+      calls.push({ command, cwd, env })
+      return { exitCode: 0, stdout: "", stderr: "", timedOut: false }
+    }
+    await makeGitHub(exec).markReady("/w", 7)
+    expect(calls).toEqual([{ command: `gh pr ready "$WORKFLOW_PR"`, cwd: "/w", env: { WORKFLOW_PR: "7" } }])
+  })
+
+  test("a failed gh command reports its stderr", async () => {
+    const exec: Exec = async () => ({ exitCode: 1, stdout: "", stderr: "pull request #7 is not a draft\n", timedOut: false })
+    await expect(makeGitHub(exec).markReady("/w", 7)).rejects.toThrow("pull request #7 is not a draft")
+  })
+
   test("only open PRs page through their checks", () => {
     expect(unfinishedChecks(response([], { hasNextPage: false }))).toEqual([])
     expect(unfinishedChecks(response([], { state: "MERGED", hasNextPage: true }))).toEqual([])

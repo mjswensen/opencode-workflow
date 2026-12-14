@@ -7,6 +7,8 @@ export interface GitHub {
   currentBranch(directory: string): Promise<string | undefined>
   /** PRs whose head is `branch`, most recently updated first. */
   pullRequests(directory: string, branch: string): Promise<PrSnapshot[]>
+  /** Converts a draft PR to one that's ready for review. */
+  markReady(directory: string, prNumber: number): Promise<void>
 }
 
 const CONTEXTS = `
@@ -226,6 +228,9 @@ export function makeGitHub(exec: Exec = execLoginShell): GitHub {
         moreChecks.set(number, await remainingChecks(directory, commitID, after))
       }
       return parsePullRequests(response, moreChecks)
+    },
+    async markReady(directory, prNumber) {
+      await run(directory, `gh pr ready "$WORKFLOW_PR"`, { WORKFLOW_PR: String(prNumber) })
     },
   }
 }

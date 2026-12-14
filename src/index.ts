@@ -145,6 +145,12 @@ export default Plugin.define({
           ["not_found", "invalid_state"] as const,
           context.error,
         ),
+      markPrReady: ({ taskID }, context) =>
+        declared(
+          async () => ({ task: await poller.markReady(taskID) }),
+          ["not_found", "invalid_state", "github_failed"] as const,
+          context.error,
+        ),
       deleteTask: ({ taskID }, context) =>
         declared(
           async () => {

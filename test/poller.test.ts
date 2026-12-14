@@ -3,7 +3,7 @@ import type { PrSnapshot } from "../src/evaluate.js"
 import type { GitHub } from "../src/github.js"
 import { Poller } from "../src/poller.js"
 import type { Status } from "../src/schema.js"
-import { makeCoordinator, pr } from "./support.js"
+import { makeCoordinator, pr, rejection } from "./support.js"
 
 class FakeGitHub implements GitHub {
   branches = new Map<string, string>()
@@ -17,6 +17,15 @@ class FakeGitHub implements GitHub {
     this.calls++
     if (this.fail) throw this.fail
     return this.prs.get(branch) ?? []
+  }
+  readied: { directory: string; prNumber: number }[] = []
+  failReady?: Error
+  /** Called once markReady succeeds, e.g. to change what the next poll sees. */
+  onReady?: () => void
+  async markReady(directory: string, prNumber: number) {
+    if (this.failReady) throw this.failReady
+    this.readied.push({ directory, prNumber })
+    this.onReady?.()
   }
 }
 
@@ -193,6 +202,45 @@ describe("Poller", () => {
     await poller.tick()
     expect(current().status).toBe("implementing")
     expect(changes).toEqual([])
+  })
+
+  describe("markReady", () => {
+    async function draft() {
+      const harness = await setup()
+      harness.github.branches.set("/wt/ENG-1", "b")
+      harness.github.prs.set("b", [pr({ isDraft: true })])
+      await harness.poller.tick()
+      expect(harness.current().status).toBe("draft")
+      return harness
+    }
+
+    test("marks the PR ready and polls at once, so the task leaves Draft", async () => {
+      const { github, poller, task, changes } = await draft()
+      github.onReady = () => github.prs.set("b", [pr({ ci: "pending" })])
+      const updated = await poller.markReady(task.id)
+      expect(github.readied).toEqual([{ directory: "/wt/ENG-1", prNumber: 7 }])
+      expect(updated).toMatchObject({ status: "refining", subStatus: "awaiting_ci" })
+      expect(changes.at(-1)).toEqual({ status: "refining", previous: "draft" })
+    })
+
+    test("refuses tasks that aren't Draft, or are paused", async () => {
+      const { coordinator, github, poller, task } = await draft()
+      await coordinator.updateTask(task.id, (t) => ({ ...t, paused: { at: 1 } }))
+      expect((await rejection(poller.markReady(task.id))).type).toBe("invalid_state")
+      await coordinator.updateTask(task.id, (t) => ({ ...t, paused: undefined, status: "refining" }))
+      expect((await rejection(poller.markReady(task.id))).type).toBe("invalid_state")
+      expect((await rejection(poller.markReady("nope"))).type).toBe("not_found")
+      expect(github.readied).toEqual([])
+    })
+
+    test("reports gh's failure and leaves the task in Draft", async () => {
+      const { github, poller, task, current } = await draft()
+      github.failReady = new Error("GraphQL: Resource not accessible by integration")
+      const error = await rejection(poller.markReady(task.id))
+      expect(error.type).toBe("github_failed")
+      expect(error.message).toBe("GraphQL: Resource not accessible by integration")
+      expect(current().status).toBe("draft")
+    })
   })
 
   test("pollNow ignores the interval", async () => {

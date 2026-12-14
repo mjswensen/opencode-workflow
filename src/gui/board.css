@@ -288,6 +288,11 @@
   font-weight: 530;
   line-height: 1.35;
 }
+/* A card's main action for its status, such as marking a draft PR ready. */
+.ocwf-actions {
+  display: flex;
+  gap: 6px;
+}
 /* The PR's title, clamped to two lines; the full title is in the tooltip. */
 .ocwf-title {
   margin: 0;
