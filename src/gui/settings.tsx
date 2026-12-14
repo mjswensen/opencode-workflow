@@ -126,7 +126,7 @@ export function SettingsView(props: { ctx: Ctx; store: TaskStore }) {
     }
   }
 
-  const field = (key: Exclude<keyof Form, "hooks">, label: string, placeholder = "") => (
+  const field = (key: Exclude<keyof Form, "hooks" | "openStartedSessions">, label: string, placeholder = "") => (
     <div class="ocwf-settings-field">
       <ui.TextInput label={label} placeholder={placeholder} value={form[key]} onInput={(v) => setForm(key, v)} />
     </div>
@@ -216,6 +216,18 @@ export function SettingsView(props: { ctx: Ctx; store: TaskStore }) {
                 options={modelOptions()}
               />
             </div>
+          </ui.SettingsRow>
+          <ui.SettingsRow
+            id="workflow-open-started-sessions"
+            title="Open started sessions"
+            description="Open each implementation or feedback session the plugin starts as a background tab."
+          >
+            <ui.Switch
+              label="Open started sessions"
+              hideLabel
+              checked={form.openStartedSessions}
+              onChange={(checked) => setForm("openStartedSessions", checked)}
+            />
           </ui.SettingsRow>
         </ui.SettingsSection>
 

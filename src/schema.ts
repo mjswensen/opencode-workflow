@@ -50,6 +50,8 @@ export const Settings = z.object({
   scriptTimeoutSeconds: z.number().int().min(1).optional(),
   /** Prints the IDs of issues to start tasks for, one per line. Run on every poll; empty turns auto-start off. */
   autoStartCommand: optionalText,
+  /** Open each implementation or feedback session the coordinator starts as a background tab. Off unless set. */
+  openStartedSessions: z.boolean().optional(),
   /**
    * The project's main checkout, where the auto-start command runs. Sent by the GUI when it saves, since the server
    * part can't list projects. Kept when a save leaves it out.
