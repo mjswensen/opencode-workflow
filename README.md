@@ -81,9 +81,23 @@ Open **Settings → Workflow** and pick a project (and the server, if you have m
 | Base ref | Where the worktree starts, for example `origin/main`. Nothing is fetched. Empty means the main checkout's `HEAD`. |
 | Issue ID pattern | A regex the issue ID must match. Default `^[A-Za-z0-9._-]+$`. |
 | Poll interval / CI poll interval | Seconds between GitHub checks. Defaults are 60 and 20 (the second applies while CI runs). |
+| Auto-start command | A shell script that prints issue IDs, one per line. Each one starts a task. Empty turns auto-start off. See below. |
 | Hooks | One shell script per status and Refining sub-status, run when the task enters it. |
 
 **Worktree setup.** The worktree is created by OpenCode itself. Its location comes from the `worktree.directory` config, and it runs the project's **setup script** (the project's `commands.start`). Put dependency installation and similar work there.
+
+**Auto-start**
+- **What it does:** starts tasks without you at the board. For example, this command starts a task for each GitHub issue labeled `agent-ready`:
+
+  ```sh
+  gh issue list --label agent-ready --json number --jq '.[].number'
+  ```
+
+- **When it runs:** every poll interval, through your login shell, in the project folder, with the script timeout. It gets `PROJECT_DIR`.
+- **Output:** blank lines and surrounding whitespace are ignored. Each ID that matches the Issue ID pattern starts a task, like **New task**, and the card is marked "auto-started".
+- **Each issue starts once:** an issue that has ever had a task in the project is skipped. That includes ended tasks (Complete, Closed or Abandoned) and auto-started tasks you removed from the board. You can still start a task for it with **New task**. There's no cap and no dry run: you choose how many tasks start by how many issues you label.
+- **Failures:** a failing command, and IDs that don't match the pattern, are shown under **Auto-start** in Settings → Workflow. Polling continues.
+- **Project folder:** the plugin records the project's folder when you save its settings. Settings saved before auto-start existed need one more save.
 
 **Hooks**
 - **When they run:** through your login shell, in the worktree, on entering the status or sub-status. Once a PR exists, each hook runs **at most once per PR head commit**.
@@ -134,7 +148,7 @@ bun run build      # builds the Desktop GUI to dist/gui-experimental.cjs
 ```
 
 ```sh
-bun test           # unit tests: status rules, poller, engine, lifecycle, storage, settings form, server choice
+bun test           # unit tests: status rules, poller, engine, lifecycle, auto-start, storage, settings form, server choice
 bun run typecheck
 bun run dev        # rebuild the GUI on change; Desktop reloads it
 ```
@@ -150,5 +164,6 @@ Editing `src/*.ts` hot-reloads the server part. The coordinator resumes from sto
 | `src/engine.ts` | Initializing → Implementing: worktree, branch, session, retry and recovery. |
 | `src/poller.ts`, `src/github.ts`, `src/evaluate.ts` | PR polling and the status rules. |
 | `src/lifecycle.ts` | Hooks, feedback and ad-hoc sessions, cleanup and abandon. |
+| `src/autostart.ts` | Runs each project's auto-start command and creates its tasks. |
 | `src/rpc.ts` | The RPC contract shared by the server and the GUI. |
 | `src/gui.tsx`, `src/gui/` | The Desktop GUI: board, settings and notifications. `src/gui/servers.ts` holds the rules for showing several servers. |

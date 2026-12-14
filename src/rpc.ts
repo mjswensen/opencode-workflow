@@ -1,6 +1,6 @@
 import { Rpc } from "@opencode/plugin/rpc"
 import { z } from "zod"
-import { HookKey, Settings, Task } from "./schema.js"
+import { AutoStartStatus, HookKey, Settings, Task } from "./schema.js"
 
 const Empty = z.object({})
 const TaskRef = z.object({ taskID: z.string() })
@@ -95,6 +95,11 @@ export const Workflow = Rpc.define({
       input: z.object({ projectID: z.string(), settings: Settings }),
       output: z.object({ settings: Settings }),
       errors: { invalid_settings: z.object({ message: z.string() }) },
+    },
+    /** The project's latest auto-start run. `status` is missing while auto-start is off or hasn't run yet. */
+    getAutoStartStatus: {
+      input: ProjectRef,
+      output: z.object({ status: AutoStartStatus.optional() }),
     },
   },
   events: {

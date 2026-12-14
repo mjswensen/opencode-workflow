@@ -1,5 +1,6 @@
 import { homedir } from "node:os"
 import { Plugin } from "@opencode/plugin"
+import { AutoStarter } from "./autostart.js"
 import { Coordinator, CoordinatorError } from "./coordinator.js"
 import { Engine } from "./engine.js"
 import { FeedbackWatcher } from "./feedback-watcher.js"
@@ -75,6 +76,7 @@ export default Plugin.define({
     const lifecycle = new Lifecycle(coordinator, ports, { log, isInitializing: (id) => engine.isRunning(id) })
     const poller = new Poller(coordinator, makeGitHub(), { log })
     const feedbackWatcher = new FeedbackWatcher(coordinator, ports, { log })
+    const autoStarter = new AutoStarter(coordinator, ports, { log, onCreated: (task) => void engine.start(task.id) })
     const events = new AbortController()
 
     const registration = await ctx.rpc.register(Workflow, {
@@ -140,6 +142,10 @@ export default Plugin.define({
           ["invalid_settings"] as const,
           context.error,
         ),
+      getAutoStartStatus: async ({ projectID }) => {
+        const status = autoStarter.status(projectID)
+        return status ? { status } : {}
+      },
     })
 
     emitTaskUpdated = async (task, previous) => {
@@ -155,11 +161,13 @@ export default Plugin.define({
     await engine.recover()
     lifecycle.resume()
     poller.start()
+    autoStarter.start()
     feedbackWatcher.start()
     void watchSessions(ctx, feedbackWatcher, events.signal)
     log(`coordinator ready in ${ctx.location.directory} with ${coordinator.listTasks().length} task(s)`)
     return () => {
       poller.stop()
+      autoStarter.stop()
       feedbackWatcher.stop()
       events.abort()
       coordinator.dispose()

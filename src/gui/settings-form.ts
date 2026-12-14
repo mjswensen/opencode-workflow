@@ -12,6 +12,7 @@ export type Form = {
   ciPollIntervalSeconds: string
   issueIdPattern: string
   scriptTimeoutSeconds: string
+  autoStartCommand: string
   hooks: Partial<Record<HookKey, string>>
 }
 
@@ -26,6 +27,7 @@ export const toForm = (s: Settings): Form => ({
   ciPollIntervalSeconds: s.ciPollIntervalSeconds?.toString() ?? "",
   issueIdPattern: s.issueIdPattern ?? "",
   scriptTimeoutSeconds: s.scriptTimeoutSeconds?.toString() ?? "",
+  autoStartCommand: s.autoStartCommand ?? "",
   hooks: { ...s.hooks },
 })
 
@@ -57,6 +59,7 @@ export function fromForm(form: Form): Settings {
     ciPollIntervalSeconds: number("CI poll interval", form.ciPollIntervalSeconds),
     issueIdPattern: text(form.issueIdPattern),
     scriptTimeoutSeconds: number("Script timeout", form.scriptTimeoutSeconds),
+    autoStartCommand: text(form.autoStartCommand),
     hooks: hooks && Object.keys(hooks).length ? hooks : undefined,
   }
 }

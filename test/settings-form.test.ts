@@ -9,6 +9,7 @@ describe("settings form", () => {
       branchTemplate: "ms/{{issueId}}",
       model: { providerID: "anthropic", id: "claude-opus-5-5" },
       pollIntervalSeconds: 90,
+      autoStartCommand: "gh issue list --label agent-ready --json number --jq '.[].number'",
       hooks: { awaiting_review: "gh pr edit $PR_NUMBER --add-label ready" },
     }
     expect(JSON.parse(JSON.stringify(fromForm(toForm(settings))))).toEqual(settings)

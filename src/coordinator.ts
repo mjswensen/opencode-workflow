@@ -48,7 +48,11 @@ export class Coordinator {
     return this.tasks.get(taskID)
   }
 
-  createTask(input: { projectID: string; projectDirectory: string; issueID: string }) {
+  /**
+   * Creates a task for an issue. With `autoStarted`, the issue is refused if it has ever had a task in the project,
+   * ended or not, or auto-start has started it before; the issue is then recorded as auto-started.
+   */
+  createTask(input: { projectID: string; projectDirectory: string; issueID: string }, options: { autoStarted?: boolean } = {}) {
     return this.exclusive(async () => {
       const issueID = input.issueID.trim()
       const settings = await this.deps.store.getSettings(input.projectID)
@@ -56,11 +60,16 @@ export class Coordinator {
       if (!issueID || !new RegExp(pattern).test(issueID)) {
         throw new CoordinatorError("invalid_issue_id", `"${issueID}" does not match ${pattern}`, { issueID, pattern })
       }
-      const active = this.listTasks({ projectID: input.projectID }).find(
-        (task) => task.issueID === issueID && !ENDED_STATUSES.includes(task.status),
-      )
+      const existing = this.listTasks({ projectID: input.projectID }).filter((task) => task.issueID === issueID)
+      const active = existing.find((task) => !ENDED_STATUSES.includes(task.status))
       if (active) {
         throw new CoordinatorError("duplicate", `${issueID} already has an active task`, { taskID: active.id })
+      }
+      if (options.autoStarted) {
+        if (existing.length || (await this.deps.store.autoStarted(input.projectID)).includes(issueID)) {
+          throw new CoordinatorError("already_started", `${issueID} has already had a task`, { issueID })
+        }
+        await this.deps.store.addAutoStarted(input.projectID, issueID)
       }
       const now = this.now()
       const task: Task = {
@@ -68,6 +77,7 @@ export class Coordinator {
         projectID: input.projectID,
         projectDirectory: input.projectDirectory,
         issueID,
+        ...(options.autoStarted ? { autoStarted: true } : {}),
         status: "initializing",
         statusSince: now,
         sessions: [],
@@ -106,6 +116,11 @@ export class Coordinator {
     return this.deps.store.getSettings(projectID)
   }
 
+  /** Every project with stored settings. */
+  listSettings() {
+    return this.deps.store.listSettings()
+  }
+
   saveSettings(projectID: string, input: unknown) {
     return this.exclusive(async () => {
       const parsed = Settings.safeParse(input)
@@ -113,6 +128,11 @@ export class Coordinator {
         throw new CoordinatorError("invalid_settings", parsed.error.message, { message: parsed.error.message })
       }
       const settings = parsed.data
+      if (!settings.projectDirectory) {
+        // A GUI that doesn't send the directory mustn't make auto-start lose track of the project.
+        const previous = (await this.deps.store.getSettings(projectID)).projectDirectory
+        if (previous) settings.projectDirectory = previous
+      }
       if (settings.issueIdPattern) {
         try {
           new RegExp(settings.issueIdPattern)
