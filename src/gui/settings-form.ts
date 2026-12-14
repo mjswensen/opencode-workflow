@@ -1,6 +1,6 @@
 import type { HookKey, Settings } from "../schema.js"
 
-/** The editable form of Settings: every field is text, so an empty field means "skip"/"default". */
+/** The editable form of Settings: text fields, where empty means "skip"/"default", and switches. */
 export type Form = {
   implementationPrompt: string
   feedbackPrompt: string
@@ -13,6 +13,7 @@ export type Form = {
   issueIdPattern: string
   scriptTimeoutSeconds: string
   autoStartCommand: string
+  openStartedSessions: boolean
   hooks: Partial<Record<HookKey, string>>
 }
 
@@ -28,6 +29,7 @@ export const toForm = (s: Settings): Form => ({
   issueIdPattern: s.issueIdPattern ?? "",
   scriptTimeoutSeconds: s.scriptTimeoutSeconds?.toString() ?? "",
   autoStartCommand: s.autoStartCommand ?? "",
+  openStartedSessions: s.openStartedSessions ?? false,
   hooks: { ...s.hooks },
 })
 
@@ -60,6 +62,8 @@ export function fromForm(form: Form): Settings {
     issueIdPattern: text(form.issueIdPattern),
     scriptTimeoutSeconds: number("Script timeout", form.scriptTimeoutSeconds),
     autoStartCommand: text(form.autoStartCommand),
+    // Off is the default, so it's stored as unset like an empty field.
+    openStartedSessions: form.openStartedSessions || undefined,
     hooks: hooks && Object.keys(hooks).length ? hooks : undefined,
   }
 }

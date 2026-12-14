@@ -93,9 +93,10 @@ export function createTaskStore(ctx: Ctx) {
     else setEntries(key, { key, server: serverID, task })
     // A machine listed twice raises its toasts and tabs once.
     if (!shown(serverID)) return
-    // Sessions the coordinator just started open as background tabs, so they can be followed without the board.
-    // Only live events get here (load() doesn't), so reconnecting doesn't reopen tabs that were closed on purpose.
-    for (const session of started) ctx.tabs.open({ server: serverID, id: session.id })
+    // Sessions the coordinator just started open as background tabs when the project's settings ask for it, so they can
+    // be followed without the board. Only live events get here (load() doesn't), so reconnecting doesn't reopen tabs
+    // that were closed on purpose. Settings are read when needed, since sessions start rarely and they can change.
+    if (started.length) void openStarted(serverID, task.projectID, started)
     if (!previous) return
     const statusChanged = previous.status !== task.status
     const subStatusChanged = previous.subStatus !== task.subStatus
@@ -127,6 +128,17 @@ export function createTaskStore(ctx: Ctx) {
         id: `${serverID}:${task.id}:${task.status}:${task.subStatus ?? ""}:${task.updatedAt}`,
       })
     }
+  }
+
+  const openStarted = async (serverID: string, projectID: string, sessions: readonly { id: string }[]) => {
+    let open: boolean | undefined
+    try {
+      open = (await rpcOf(serverID).getSettings({ projectID })).settings.openStartedSessions
+    } catch {
+      // Without the settings, leave the tabs closed, the default; the sessions are still on the card.
+      return
+    }
+    if (open) for (const session of sessions) ctx.tabs.open({ server: serverID, id: session.id })
   }
 
   const remove = (serverID: string, taskID: string) =>
