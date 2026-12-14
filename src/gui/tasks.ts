@@ -269,6 +269,14 @@ export function createTaskStore(ctx: Ctx) {
     if (data?.session.permission.list(sessionID)?.length) return "permission"
     return undefined
   }
+  /**
+   * Whether a session is working now, from its server's synced data. That data asks the server for its running
+   * sessions on every (re)connect and follows events after, so it covers sessions this window never loaded.
+   */
+  const sessionRunning = (entry: ServerTask, sessionID: string) => {
+    const data = isOpen(entry) ? ctx.servers.get(entry.server)?.data : undefined
+    return data?.session.status(sessionID) === "running"
+  }
   // When this window first saw each task asking, to order the inbox. Kept while the same session asks the same way.
   let askingSeen = new Map<string, Asking>()
   const asking = createMemo(() => {
@@ -303,6 +311,7 @@ export function createTaskStore(ctx: Ctx) {
     /** The open question or permission prompt a task's sessions have, by `ServerTask.key`. */
     asking: (key: string) => asking().get(key),
     askingKind,
+    sessionRunning,
     inbox,
     servers,
     /** Shown servers that are connected now, so they can take new tasks and settings. */

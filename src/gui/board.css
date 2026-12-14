@@ -460,8 +460,8 @@
   cursor: default;
   color: var(--v2-text-text-faint);
 }
-/* An ad-hoc session with an open question or permission prompt. The card itself keeps its color. */
-.ocwf-session[data-waiting]::after {
+.ocwf-session[data-waiting]::after,
+.ocwf-session[data-running]::after {
   content: "";
   display: inline-block;
   width: 6px;
@@ -469,7 +469,25 @@
   margin-left: 5px;
   border-radius: 50%;
   vertical-align: middle;
+}
+/* An ad-hoc session with an open question or permission prompt. The card itself keeps its color. */
+.ocwf-session[data-waiting]::after {
   background: var(--v2-orange-900);
+}
+/* A session the agent is working in. Ended or offline cards disable their buttons, and the dot never shows there. */
+.ocwf-session[data-running]::after {
+  background: var(--v2-state-border-info);
+  animation: ocwf-pulse 1.4s ease-in-out infinite;
+}
+@keyframes ocwf-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ocwf-session[data-running]::after {
+    animation: none;
+  }
 }
 
 /* Settings */
