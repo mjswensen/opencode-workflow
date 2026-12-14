@@ -107,8 +107,10 @@ export function createTaskStore(ctx: Ctx) {
       })
     }
     const reason = attentionOf(task)
-    // A stopped feedback session doesn't change the status, so it notifies when it starts.
-    const stalledNow = reason === "feedback_stalled" && attentionOf(previous) !== "feedback_stalled"
+    // A stopped feedback session doesn't change the status, so it notifies when it starts. Unpausing doesn't notify:
+    // the task comes back to the inbox, but nothing new happened.
+    const stalledNow =
+      reason === "feedback_stalled" && attentionOf(previous) !== "feedback_stalled" && !previous.paused
     if (stalledNow) {
       void ctx.attention.notify({
         title: `${task.issueID}: Feedback session finished`,

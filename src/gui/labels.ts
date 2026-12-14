@@ -30,11 +30,15 @@ export const statusLabel = (task: Pick<Task, "status" | "subStatus">) =>
  */
 export type Attention = "asking" | "failed" | "review_draft" | "feedback" | "feedback_stalled" | "merge"
 
-/** `feedback_stalled`: the current feedback session went idle without pushing a new commit. */
+/**
+ * `feedback_stalled`: the current feedback session went idle without pushing a new commit. A paused task is on hold,
+ * so it needs nothing, not even an answer to a question (its session button still shows the question).
+ */
 export const attentionOf = (
-  task: Pick<Task, "status" | "subStatus"> & Partial<Pick<Task, "pr" | "sessions" | "stalledFeedback">>,
+  task: Pick<Task, "status" | "subStatus"> & Partial<Pick<Task, "pr" | "sessions" | "stalledFeedback" | "paused">>,
   asking = false,
 ): Attention | undefined => {
+  if (task.paused) return undefined
   if (asking) return "asking"
   if (task.status === "failed") return "failed"
   if (task.status === "draft") return "review_draft"

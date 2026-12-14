@@ -18,6 +18,9 @@ export type Status = z.infer<typeof Status>
 /** Statuses after which a task no longer blocks a new task for the same issue. */
 export const ENDED_STATUSES: readonly Status[] = ["complete", "closed", "abandoned"]
 
+/** Statuses a task can be paused in: the ones with automation still ahead of them. Failed waits for Retry instead. */
+export const PAUSABLE_STATUSES: readonly Status[] = ["initializing", "implementing", "draft", "refining", "ready_to_merge"]
+
 export const SubStatus = z.enum(["awaiting_ci", "responding_to_feedback", "awaiting_review"])
 export type SubStatus = z.infer<typeof SubStatus>
 
@@ -116,6 +119,11 @@ export const Task = z.object({
   autoStarted: z.boolean().optional(),
   status: Status,
   subStatus: SubStatus.optional(),
+  /**
+   * Set while the user has paused the task: no polling, hooks, feedback sessions or Initializing steps run until it's
+   * unpaused. The status stays where it was. Cleared by Abandon and by a failure.
+   */
+  paused: z.object({ at: z.number() }).optional(),
   /** When the task entered its current status and sub-status. Missing on tasks stored before it was tracked. */
   statusSince: z.number().optional(),
   worktreeDirectory: z.string().optional(),

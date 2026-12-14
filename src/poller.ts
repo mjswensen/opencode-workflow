@@ -46,10 +46,10 @@ export class Poller {
     return this.ticking
   }
 
-  /** Polls one task right away, regardless of its interval. */
+  /** Polls one task right away, regardless of its interval. A paused task isn't polled. */
   async pollNow(taskID: string) {
     const task = this.coordinator.getTask(taskID)
-    if (task) await this.poll(task)
+    if (task && !task.paused) await this.poll(task)
   }
 
   private now() {
@@ -59,7 +59,7 @@ export class Poller {
   private async pollDue() {
     const settings = new Map<string, Awaited<ReturnType<Coordinator["getSettings"]>>>()
     for (const task of this.coordinator.listTasks()) {
-      if (!POLLED_STATUSES.has(task.status) || !task.worktreeDirectory) continue
+      if (!POLLED_STATUSES.has(task.status) || task.paused || !task.worktreeDirectory) continue
       if (!settings.has(task.projectID)) settings.set(task.projectID, await this.coordinator.getSettings(task.projectID))
       const s = settings.get(task.projectID)!
       const seconds =
@@ -97,8 +97,8 @@ export class Poller {
 
     let previous: Status | undefined
     const updated = await this.coordinator.updateTask(task.id, (t) => {
-      // The task may have moved on (e.g. abandoned) while GitHub was answering.
-      if (!POLLED_STATUSES.has(t.status)) return t
+      // The task may have moved on (e.g. abandoned) or been paused while GitHub was answering.
+      if (!POLLED_STATUSES.has(t.status) || t.paused) return t
       previous = t.status
       return { ...t, ...patch }
     })

@@ -1,6 +1,6 @@
 import type { Plugin } from "@opencode/plugin/gui"
 import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js"
-import { ENDED_STATUSES } from "../schema.js"
+import { ENDED_STATUSES, PAUSABLE_STATUSES } from "../schema.js"
 import { INBOX_GROUPS, type InboxItem, type InboxTarget } from "./inbox.js"
 import {
   attentionOf,
@@ -437,9 +437,45 @@ function useTaskActions(props: { ctx: Ctx; store: TaskStore; entry: ServerTask; 
     return reason && nextStep(reason, task(), asking())
   }
 
+  const abandon = () => {
+    const t = task()
+    return {
+      label: "Abandon…",
+      icon: "circle-ban-sign" as const,
+      onSelect: () =>
+        void (async () => {
+          const ok = await ctx.dialogs.confirm({
+            title: `Abandon ${t.issueID}?`,
+            description:
+              "Its sessions are archived, the abandoned hook runs, and the worktree is removed if it has no uncommitted changes.",
+            confirm: "Abandon",
+            danger: true,
+          })
+          if (ok) await run("Could not abandon the task", () => rpc().abandonTask(taskID()))
+        })(),
+    }
+  }
+
   const menu = () => {
     const t = task()
     const items: { label: string; icon?: Parameters<typeof ctx.ui.Icon>[0]["name"]; onSelect(): void }[] = []
+    // A paused task is on hold: only Unpause and Abandon act on it.
+    if (t.paused && !ended()) {
+      items.push({
+        label: "Unpause",
+        icon: "outline-arrow-right",
+        onSelect: () => void run("Could not unpause the task", () => rpc().unpauseTask(taskID())),
+      })
+      items.push(abandon())
+      return items
+    }
+    if (PAUSABLE_STATUSES.includes(t.status)) {
+      items.push({
+        label: "Pause",
+        icon: "stop",
+        onSelect: () => void run("Could not pause the task", () => rpc().pauseTask(taskID())),
+      })
+    }
     if (!ended() && t.status !== "initializing" && t.status !== "failed") {
       items.push({ label: "Check now", icon: "refresh", onSelect: () => void run("Could not refresh", () => rpc().refreshTask(taskID())) })
     }
@@ -468,21 +504,7 @@ function useTaskActions(props: { ctx: Ctx; store: TaskStore; entry: ServerTask; 
         icon: "console",
         onSelect: () => void run("Could not run the hook", () => rpc().rerunHook(taskID())),
       })
-      items.push({
-        label: "Abandon…",
-        icon: "circle-ban-sign",
-        onSelect: () =>
-          void (async () => {
-            const ok = await ctx.dialogs.confirm({
-              title: `Abandon ${t.issueID}?`,
-              description:
-                "Its sessions are archived, the abandoned hook runs, and the worktree is removed if it has no uncommitted changes.",
-              confirm: "Abandon",
-              danger: true,
-            })
-            if (ok) await run("Could not abandon the task", () => rpc().abandonTask(taskID()))
-          })(),
-      })
+      items.push(abandon())
     } else {
       items.push({
         label: "Remove from board",
@@ -514,6 +536,7 @@ function Card(props: {
       class="ocwf-card"
       data-attention={attention()}
       data-offline={online() ? undefined : ""}
+      data-paused={task().paused ? "" : undefined}
     >
       <div class="ocwf-card-head">
         <ProjectAvatar ui={ui} name={props.project.name} icon={props.project.icon} />
@@ -525,6 +548,11 @@ function Card(props: {
           </span>
         </Show>
         <span class="ocwf-spacer" />
+        <Show when={task().paused && !ended()}>
+          <span class="ocwf-chip ocwf-paused" title="Polling, hooks and feedback sessions are on hold until you unpause">
+            Paused
+          </span>
+        </Show>
         <Show when={!online()}>
           <span class="ocwf-chip ocwf-offline">Offline</span>
         </Show>

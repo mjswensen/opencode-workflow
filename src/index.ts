@@ -4,7 +4,7 @@ import { AutoStarter } from "./autostart.js"
 import { Coordinator, CoordinatorError } from "./coordinator.js"
 import { Engine } from "./engine.js"
 import { FeedbackWatcher } from "./feedback-watcher.js"
-import { Lifecycle } from "./lifecycle.js"
+import { Lifecycle, refuseWhilePaused } from "./lifecycle.js"
 import { makeGitHub } from "./github.js"
 import { Poller } from "./poller.js"
 import { makePorts } from "./ports.js"
@@ -73,8 +73,16 @@ export default Plugin.define({
     await coordinator.load()
     const ports = makePorts(ctx)
     const engine = new Engine(coordinator, ports, log)
-    const lifecycle = new Lifecycle(coordinator, ports, { log, isInitializing: (id) => engine.isRunning(id) })
     const poller = new Poller(coordinator, makeGitHub(), { log })
+    const lifecycle = new Lifecycle(coordinator, ports, {
+      log,
+      isInitializing: (id) => engine.isRunning(id),
+      // Catch up on what the pause held back. The engine and the poller record their own failures on the task.
+      onUnpaused: (task) =>
+        void (task.status === "initializing"
+          ? engine.start(task.id)
+          : poller.pollNow(task.id).catch((error) => log(`polling ${task.id} after unpause failed: ${String(error)}`))),
+    })
     const feedbackWatcher = new FeedbackWatcher(coordinator, ports, { log })
     const autoStarter = new AutoStarter(coordinator, ports, { log, onCreated: (task) => void engine.start(task.id) })
     const events = new AbortController()
@@ -107,6 +115,10 @@ export default Plugin.define({
         declared(async () => ({ task: await engine.retry(taskID) }), ["not_found", "invalid_state"] as const, context.error),
       abandonTask: ({ taskID }, context) =>
         declared(async () => ({ task: await lifecycle.abandon(taskID) }), ["not_found", "invalid_state"] as const, context.error),
+      pauseTask: ({ taskID }, context) =>
+        declared(async () => ({ task: await lifecycle.pause(taskID) }), ["not_found", "invalid_state"] as const, context.error),
+      unpauseTask: ({ taskID }, context) =>
+        declared(async () => ({ task: await lifecycle.unpause(taskID) }), ["not_found", "invalid_state"] as const, context.error),
       startFeedbackSession: ({ taskID }, context) =>
         declared(
           async () => ({ task: await lifecycle.startFeedbackSession(taskID) }),
@@ -121,11 +133,18 @@ export default Plugin.define({
           ["not_found", "invalid_state"] as const,
           context.error,
         ),
-      refreshTask: async ({ taskID }, context) => {
-        if (!coordinator.getTask(taskID)) return context.error("not_found", `Unknown task ${taskID}`, { taskID })
-        await poller.pollNow(taskID)
-        return { task: coordinator.getTask(taskID)! }
-      },
+      refreshTask: ({ taskID }, context) =>
+        declared(
+          async () => {
+            const task = coordinator.getTask(taskID)
+            if (!task) throw new CoordinatorError("not_found", `Unknown task ${taskID}`, { taskID })
+            refuseWhilePaused(task)
+            await poller.pollNow(taskID)
+            return { task: coordinator.getTask(taskID)! }
+          },
+          ["not_found", "invalid_state"] as const,
+          context.error,
+        ),
       deleteTask: ({ taskID }, context) =>
         declared(
           async () => {

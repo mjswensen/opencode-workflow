@@ -222,3 +222,50 @@ describe("dispose", () => {
     expect((await rejection(coordinator.updateTask(task.id, (t) => t))).type).toBe("disposed")
   })
 })
+
+describe("pause", () => {
+  test("stops at the next step boundary and continues from there", async () => {
+    const { coordinator, engine, ports } = await setup({ branchTemplate: "ms/{{issueId}}", implementationPrompt: "go" })
+    const task = await coordinator.createTask({ ...PROJECT, issueID: "ENG-1" })
+    // Paused while the worktree is being created: that step finishes and is recorded, then the engine stops.
+    const create = ports.createWorktree.bind(ports)
+    ports.createWorktree = async (input) => {
+      await coordinator.updateTask(task.id, (t) => ({ ...t, paused: { at: 1 } }))
+      return create(input)
+    }
+    await engine.start(task.id)
+    expect(ports.calls).toEqual(["create ENG-1"])
+    expect(coordinator.getTask(task.id)).toMatchObject({ status: "initializing", worktreeDirectory: "/wt/ENG-1" })
+    expect(engine.isRunning(task.id)).toBe(false)
+
+    await coordinator.updateTask(task.id, (t) => ({ ...t, paused: undefined }))
+    await engine.start(task.id)
+    expect(ports.calls).toEqual(["create ENG-1", "branch ms/ENG-1"])
+    expect(coordinator.getTask(task.id)?.status).toBe("implementing")
+    expect(ports.prompts).toHaveLength(1)
+  })
+
+  test("a failure while paused unpauses, since Failed waits for Retry", async () => {
+    const { coordinator, engine, ports } = await setup()
+    const task = await coordinator.createTask({ ...PROJECT, issueID: "ENG-1" })
+    ports.createWorktree = async () => {
+      await coordinator.updateTask(task.id, (t) => ({ ...t, paused: { at: 1 } }))
+      throw new PortError("boom")
+    }
+    await engine.start(task.id)
+    const failed = coordinator.getTask(task.id)!
+    expect(failed.status).toBe("failed")
+    expect(failed.paused).toBeUndefined()
+  })
+
+  test("recover leaves a paused task with a worktree alone", async () => {
+    const { coordinator, engine, ports } = await setup()
+    const task = await coordinator.createTask({ ...PROJECT, issueID: "ENG-1" })
+    await coordinator.updateTask(task.id, (t) => ({ ...t, worktreeDirectory: "/wt/ENG-1", paused: { at: 1 } }))
+    ports.worktrees.add("/wt/ENG-1")
+    await engine.recover()
+    await engine.idle()
+    expect(ports.sessions).toEqual([])
+    expect(coordinator.getTask(task.id)).toMatchObject({ status: "initializing", paused: { at: 1 } })
+  })
+})

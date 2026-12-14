@@ -110,6 +110,15 @@ describe("attentionCount", () => {
       ]),
     ).toBe(2)
   })
+
+  test("leaves paused tasks out", () => {
+    expect(
+      attentionCount([
+        { task: { status: "refining", subStatus: "responding_to_feedback", paused: { at: 1 } }, online: true },
+        { task: { status: "refining", subStatus: "responding_to_feedback" }, online: true },
+      ]),
+    ).toBe(1)
+  })
 })
 
 describe("defaultServer", () => {

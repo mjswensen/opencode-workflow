@@ -57,6 +57,21 @@ export const Workflow = Rpc.define({
       output: z.object({ task: Task }),
       errors: { not_found: TaskRef, invalid_state: z.object({ status: z.string() }) },
     },
+    /**
+     * Stops the task's automation: polling, hooks, feedback sessions and the remaining Initializing steps. Work already
+     * running (a hook, an agent's turn, a worktree being created) finishes. Only Unpause and Abandon work while paused.
+     */
+    pauseTask: {
+      input: TaskRef,
+      output: z.object({ task: Task }),
+      errors: { not_found: TaskRef, invalid_state: z.object({ status: z.string() }) },
+    },
+    /** Starts the task's automation again: Initializing continues, and any other task is polled at once. */
+    unpauseTask: {
+      input: TaskRef,
+      output: z.object({ task: Task }),
+      errors: { not_found: TaskRef, invalid_state: z.object({ status: z.string() }) },
+    },
     /** Starts a feedback session now, even without a new push. */
     startFeedbackSession: {
       input: TaskRef,
@@ -79,7 +94,7 @@ export const Workflow = Rpc.define({
     refreshTask: {
       input: TaskRef,
       output: z.object({ task: Task }),
-      errors: { not_found: TaskRef },
+      errors: { not_found: TaskRef, invalid_state: z.object({ status: z.string() }) },
     },
     /** Removes a task record only. Its worktree and sessions are left alone. */
     deleteTask: {
