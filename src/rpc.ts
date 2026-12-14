@@ -96,6 +96,16 @@ export const Workflow = Rpc.define({
       output: z.object({ task: Task }),
       errors: { not_found: TaskRef, invalid_state: z.object({ status: z.string() }) },
     },
+    /** Marks a Draft task's PR ready for review on GitHub, then polls it at once. */
+    markPrReady: {
+      input: TaskRef,
+      output: z.object({ task: Task }),
+      errors: {
+        not_found: TaskRef,
+        invalid_state: z.object({ status: z.string() }),
+        github_failed: z.object({ message: z.string() }),
+      },
+    },
     /** Removes a task record only. Its worktree and sessions are left alone. */
     deleteTask: {
       input: TaskRef,

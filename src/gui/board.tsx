@@ -515,7 +515,14 @@ function useTaskActions(props: { ctx: Ctx; store: TaskStore; entry: ServerTask; 
     return items
   }
 
-  return { task, server, online, ended, busy, menu, openSession, attention, step }
+  /** A Draft task's PR can be marked ready for review from its card. */
+  const canMarkReady = () => {
+    const t = task()
+    return online() && t.status === "draft" && !t.paused && !!t.pr && !!t.worktreeDirectory
+  }
+  const markReady = () => void run("Could not mark the PR ready", () => rpc().markPrReady(taskID()))
+
+  return { task, server, online, ended, busy, menu, openSession, attention, step, canMarkReady, markReady }
 }
 
 function Card(props: {
@@ -529,7 +536,7 @@ function Card(props: {
 }) {
   const ctx = props.ctx
   const ui = ctx.ui
-  const { task, online, ended, busy, menu, openSession, attention, step } = useTaskActions(props)
+  const { task, online, ended, busy, menu, openSession, attention, step, canMarkReady, markReady } = useTaskActions(props)
 
   return (
     <article
@@ -650,6 +657,14 @@ function Card(props: {
               )
             }}
           </For>
+        </div>
+      </Show>
+
+      <Show when={canMarkReady()}>
+        <div class="ocwf-actions">
+          <ui.Button variant="contrast" size="small" busy={busy()} onClick={markReady}>
+            Mark ready for review
+          </ui.Button>
         </div>
       </Show>
 

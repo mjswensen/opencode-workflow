@@ -1,6 +1,7 @@
-import type { Coordinator } from "./coordinator.js"
+import { type Coordinator, CoordinatorError } from "./coordinator.js"
 import { choosePr, evaluate } from "./evaluate.js"
 import type { GitHub } from "./github.js"
+import { refuseWhilePaused } from "./lifecycle.js"
 import type { Status, Task } from "./schema.js"
 
 /** Statuses whose PR state the poller follows. */
@@ -50,6 +51,27 @@ export class Poller {
   async pollNow(taskID: string) {
     const task = this.coordinator.getTask(taskID)
     if (task && !task.paused) await this.poll(task)
+  }
+
+  /**
+   * Marks a Draft task's PR ready for review on GitHub, then polls it at once so the task leaves Draft without waiting
+   * for its interval. A failure from GitHub is a `github_failed` error, with gh's message.
+   */
+  async markReady(taskID: string) {
+    const task = this.coordinator.getTask(taskID)
+    if (!task) throw new CoordinatorError("not_found", `Unknown task ${taskID}`, { taskID })
+    refuseWhilePaused(task)
+    if (task.status !== "draft" || !task.pr || !task.worktreeDirectory) {
+      throw new CoordinatorError("invalid_state", "Only a Draft task's PR can be marked ready", { status: task.status })
+    }
+    try {
+      await this.github.markReady(task.worktreeDirectory, task.pr.number)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      throw new CoordinatorError("github_failed", message, { message })
+    }
+    await this.pollNow(taskID)
+    return this.coordinator.getTask(taskID)!
   }
 
   private now() {
