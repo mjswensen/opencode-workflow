@@ -387,6 +387,15 @@
 .ocwf-card[data-offline] {
   opacity: 0.55;
 }
+/* A paused task: on hold until the user unpauses it, so it's muted and never colored for attention. */
+.ocwf-card[data-paused] {
+  opacity: 0.7;
+  border-style: dashed;
+}
+.ocwf-chip.ocwf-paused {
+  align-self: center;
+  color: var(--v2-text-text-muted);
+}
 .ocwf-chip.ocwf-offline {
   align-self: center;
   color: var(--v2-text-text-muted);

@@ -60,7 +60,8 @@ export class Engine {
     for (const task of tasks) {
       if (task.status !== "initializing") continue
       if (task.worktreeDirectory && this.ports.directoryExists(task.worktreeDirectory)) {
-        void this.start(task.id)
+        // A paused task waits for Unpause to continue.
+        if (!task.paused) void this.start(task.id)
         continue
       }
       // The restart cut off worktree creation, so we never learned its directory. Claim a lone
@@ -116,26 +117,32 @@ export class Engine {
   }
 
   private async initialize(taskID: string) {
-    let task = this.coordinator.getTask(taskID)
-    if (task?.status !== "initializing") return
+    // Pausing stops the run at the next step boundary; a step already under way finishes and records its result.
+    const next = () => {
+      const latest = this.coordinator.getTask(taskID)
+      return latest?.status === "initializing" && !latest.paused ? latest : undefined
+    }
+    let task = next()
+    if (!task) return
     const settings = await this.coordinator.getSettings(task.projectID)
 
     if (!task.worktreeDirectory) {
       const created = await this.createWorktree(task, settings.baseRef?.trim() || undefined)
       if (!created) return
-      task = created
     }
 
     const branchName = settings.branchTemplate ? interpolate(settings.branchTemplate, { issueId: task.issueID }).trim() : ""
+    if (!(task = next())) return
     if (branchName && !task.branch) {
       try {
         await this.ports.createBranch(task.worktreeDirectory!, branchName)
-        task = await this.coordinator.updateTask(taskID, (t) => ({ ...t, branch: branchName }))
+        await this.coordinator.updateTask(taskID, (t) => ({ ...t, branch: branchName }))
       } catch (error) {
         return this.fail(taskID, "branch", describe(error))
       }
     }
 
+    if (!(task = next())) return
     await this.implement(task, settings)
   }
 
@@ -195,6 +202,8 @@ export class Engine {
     await this.coordinator.updateTask(taskID, (t) => ({
       ...t,
       status: "failed",
+      // Failed can't be paused: it waits for Retry.
+      paused: undefined,
       error: { step, ...error, at: Date.now() },
     }))
   }

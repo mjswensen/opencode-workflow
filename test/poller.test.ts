@@ -170,6 +170,31 @@ describe("Poller", () => {
     expect(current().status).toBe("abandoned")
   })
 
+  test("skips paused tasks, even when asked to poll now", async () => {
+    const { coordinator, github, poller, task, current } = await setup()
+    github.branches.set("/wt/ENG-1", "b")
+    github.prs.set("b", [pr({ isDraft: true })])
+    await coordinator.updateTask(task.id, (t) => ({ ...t, paused: { at: 1 } }))
+    await poller.tick()
+    await poller.pollNow(task.id)
+    expect(github.calls).toBe(0)
+    expect(current().status).toBe("implementing")
+  })
+
+  test("discards the result when the task is paused while GitHub was answering", async () => {
+    const { coordinator, github, poller, task, current, changes } = await setup()
+    github.branches.set("/wt/ENG-1", "b")
+    github.prs.set("b", [pr({ isDraft: true })])
+    const original = github.pullRequests.bind(github)
+    github.pullRequests = async (dir, branch) => {
+      await coordinator.updateTask(task.id, (t) => ({ ...t, paused: { at: 1 } }))
+      return original(dir, branch)
+    }
+    await poller.tick()
+    expect(current().status).toBe("implementing")
+    expect(changes).toEqual([])
+  })
+
   test("pollNow ignores the interval", async () => {
     const { github, poller, task } = await setup()
     github.branches.set("/wt/ENG-1", "b")

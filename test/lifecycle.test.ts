@@ -18,7 +18,11 @@ async function setup(settings: Settings = {}, options: { initializing?: boolean 
     store: new Store(kv),
     onTaskUpdated: (task, previous) => lifecycle?.notify(task, previous),
   })
-  lifecycle = new Lifecycle(coordinator, ports, { isInitializing: () => options.initializing ?? false })
+  const unpaused: Task[] = []
+  lifecycle = new Lifecycle(coordinator, ports, {
+    isInitializing: () => options.initializing ?? false,
+    onUnpaused: (task) => void unpaused.push(task),
+  })
   await coordinator.saveSettings("p1", settings)
   ports.worktrees.add(WT)
   const created = await coordinator.createTask({ ...PROJECT, issueID: "ENG-1" })
@@ -41,7 +45,7 @@ async function setup(settings: Settings = {}, options: { initializing?: boolean 
     await lifecycle!.idle()
   }
   const prAt = (headSha: string) => ({ number: 12, url: "https://github.com/o/r/pull/12", headSha })
-  return { ports, coordinator, lifecycle, id, current, move, prAt, kv }
+  return { ports, coordinator, lifecycle, id, current, move, prAt, kv, unpaused }
 }
 
 describe("hooks", () => {
@@ -327,5 +331,125 @@ describe("abandon", () => {
     const busy = await setup({}, { initializing: true })
     await busy.move({ status: "initializing" })
     expect((await rejection(busy.lifecycle.abandon(busy.id))).type).toBe("invalid_state")
+  })
+})
+
+describe("pause", () => {
+  const settings: Settings = { hooks: { draft: "echo draft", refining: "echo refining" } }
+
+  test("holds back hooks and feedback sessions, and the status stays put", async () => {
+    const { ports, lifecycle, id, current, move, prAt } = await setup(settings)
+    const paused = await lifecycle.pause(id)
+    expect(paused.paused).toBeDefined()
+    expect(paused.status).toBe("implementing")
+
+    // The poller doesn't write paused tasks, but a write that slips in mustn't start anything either.
+    await move({ status: "draft", pr: prAt("sha1") })
+    await move({ status: "refining", subStatus: "responding_to_feedback" })
+    expect(ports.scripts).toEqual([])
+    expect(ports.sessions).toHaveLength(1)
+    expect(current().lastFeedbackSha).toBeUndefined()
+  })
+
+  test("pausing twice changes nothing", async () => {
+    const { lifecycle, id } = await setup()
+    const first = await lifecycle.pause(id)
+    expect(await lifecycle.pause(id)).toEqual(first)
+  })
+
+  test("a hook already running finishes, but the hooks after it don't run", async () => {
+    const { ports, coordinator, lifecycle, id, move, prAt } = await setup({
+      hooks: { refining: "echo refining", responding_to_feedback: "echo feedback" },
+    })
+    const original = ports.runScript.bind(ports)
+    ports.runScript = async (options) => {
+      await coordinator.updateTask(id, (t) => ({ ...t, paused: { at: 1 } }))
+      return original(options)
+    }
+    await move({ status: "refining", subStatus: "responding_to_feedback", pr: prAt("sha1") })
+    await lifecycle.idle()
+    expect(ports.scripts.map((s) => s.command)).toEqual(["echo refining"])
+    expect(ports.sessions).toHaveLength(1)
+  })
+
+  test("unpausing calls onUnpaused and starts a feedback session still owed for the head commit", async () => {
+    const { ports, coordinator, lifecycle, id, current, prAt, unpaused } = await setup()
+    await lifecycle.pause(id)
+    await coordinator.updateTask(id, (t) => ({
+      ...t,
+      status: "refining",
+      subStatus: "responding_to_feedback",
+      pr: prAt("sha1"),
+    }))
+    await lifecycle.idle()
+    expect(ports.sessions).toHaveLength(1)
+
+    const task = await lifecycle.unpause(id)
+    await lifecycle.idle()
+    expect(task.paused).toBeUndefined()
+    expect(unpaused.map((t) => t.id)).toEqual([id])
+    expect(ports.sessions).toHaveLength(2)
+    expect(current().lastFeedbackSha).toBe("sha1")
+  })
+
+  test("unpausing a task that isn't paused changes nothing", async () => {
+    const { lifecycle, id, current, unpaused } = await setup()
+    expect(await lifecycle.unpause(id)).toEqual(current())
+    expect(unpaused).toEqual([])
+  })
+
+  test("only works on tasks with automation ahead of them", async () => {
+    for (const status of ["failed", "complete", "closed", "abandoned"] as const) {
+      const { lifecycle, id, move } = await setup()
+      await move({ status })
+      expect((await rejection(lifecycle.pause(id))).type).toBe("invalid_state")
+    }
+    const initializing = await setup({}, { initializing: true })
+    await initializing.move({ status: "initializing" })
+    expect((await initializing.lifecycle.pause(initializing.id)).paused).toBeDefined()
+  })
+
+  test("refuses every manual action except Unpause and Abandon", async () => {
+    const { lifecycle, id, move, prAt } = await setup({ hooks: { implementing: "echo hi" } })
+    await move({ pr: prAt("sha1") })
+    await lifecycle.pause(id)
+    for (const action of [
+      () => lifecycle.startFeedbackSession(id),
+      () => lifecycle.startAdhocSession(id),
+      () => lifecycle.rerunHook(id),
+    ]) {
+      expect((await rejection(action())).type).toBe("invalid_state")
+    }
+  })
+
+  test("abandoning unpauses the task in the same write, so cleanup runs", async () => {
+    const { ports, lifecycle, id, current } = await setup({ hooks: { abandoned: "echo bye" } })
+    await lifecycle.pause(id)
+    await lifecycle.abandon(id)
+    await lifecycle.idle()
+    expect(current().status).toBe("abandoned")
+    expect(current().paused).toBeUndefined()
+    expect(current().cleanup).toEqual({ archived: true, hookRun: true, worktree: "removed" })
+    expect(ports.scripts.map((s) => s.command)).toEqual(["echo bye"])
+  })
+
+  test("stays paused across a restart", async () => {
+    const { ports, coordinator, lifecycle, id, kv, prAt } = await setup()
+    await lifecycle.pause(id)
+    await coordinator.updateTask(id, (t) => ({
+      ...t,
+      status: "refining",
+      subStatus: "responding_to_feedback",
+      pr: prAt("sha1"),
+    }))
+    await lifecycle.idle()
+
+    const restarted = new Coordinator({ store: new Store(kv) })
+    await restarted.load()
+    const next = new Lifecycle(restarted, ports)
+    next.resume()
+    await next.idle()
+    expect(restarted.getTask(id)?.paused).toBeDefined()
+    expect(ports.sessions).toHaveLength(1)
   })
 })

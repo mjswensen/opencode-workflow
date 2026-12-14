@@ -1,6 +1,6 @@
 import { type Coordinator, CoordinatorError } from "./coordinator.js"
 import type { Ports } from "./ports.js"
-import { ENDED_STATUSES, type HookKey, type Settings, type Task } from "./schema.js"
+import { ENDED_STATUSES, type HookKey, PAUSABLE_STATUSES, type Settings, type Task } from "./schema.js"
 import { interpolate } from "./template.js"
 
 const MAX_WARNINGS = 20
@@ -33,6 +33,8 @@ export class Lifecycle {
       log?: (message: string) => void
       /** Whether the engine is still running the task's Initializing steps. */
       isInitializing?: (taskID: string) => boolean
+      /** Called after a task is unpaused, to continue Initializing or poll the PR at once. */
+      onUnpaused?: (task: Task) => void
     } = {},
   ) {}
 
@@ -57,12 +59,37 @@ export class Lifecycle {
     if (task.status === "initializing" && this.options.isInitializing?.(taskID)) {
       throw invalidState("The task is still initializing; abandon it once that finishes or fails", task)
     }
-    return this.coordinator.updateTask(taskID, (t) => ({ ...t, status: "abandoned", subStatus: undefined }))
+    // Unpaused in the same write, so cleanup runs.
+    return this.coordinator.updateTask(taskID, (t) => ({ ...t, status: "abandoned", subStatus: undefined, paused: undefined }))
+  }
+
+  /**
+   * Stops the task's automation until it's unpaused. A hook or feedback session already running finishes; nothing
+   * new starts after it. Pausing a paused task changes nothing.
+   */
+  async pause(taskID: string) {
+    const task = this.require(taskID)
+    if (!PAUSABLE_STATUSES.includes(task.status)) throw invalidState(`A ${task.status} task can't be paused`, task)
+    return this.coordinator.updateTask(taskID, (t) => (t.paused ? t : { ...t, paused: { at: Date.now() } }))
+  }
+
+  /**
+   * Starts the task's automation again and calls `onUnpaused`, which continues Initializing or polls the PR at once.
+   * Clearing the flag notifies this class like any change, so a feedback session still owed for the head commit
+   * starts then. Unpausing a task that isn't paused changes nothing.
+   */
+  async unpause(taskID: string) {
+    const task = this.require(taskID)
+    if (!task.paused) return task
+    const updated = await this.coordinator.updateTask(taskID, (t) => ({ ...t, paused: undefined }))
+    this.options.onUnpaused?.(updated)
+    return updated
   }
 
   /** Starts a feedback session now, even if one already exists for the PR's head commit. */
   async startFeedbackSession(taskID: string) {
     const task = this.require(taskID)
+    refuseWhilePaused(task)
     if (isEnded(task) || !task.pr || !task.worktreeDirectory) {
       throw invalidState("A feedback session needs an open task with a PR", task)
     }
@@ -77,6 +104,7 @@ export class Lifecycle {
   async startAdhocSession(taskID: string) {
     const ready = () => {
       const task = this.require(taskID)
+      refuseWhilePaused(task)
       if (isEnded(task) || !task.worktreeDirectory) throw invalidState("A session needs an open task with a worktree", task)
       return { task, directory: task.worktreeDirectory }
     }
@@ -103,6 +131,7 @@ export class Lifecycle {
   /** Runs a hook again regardless of whether it already ran for this head SHA. */
   async rerunHook(taskID: string, key?: HookKey) {
     const task = this.require(taskID)
+    refuseWhilePaused(task)
     const hook = key ?? task.subStatus ?? task.status
     const settings = await this.coordinator.getSettings(task.projectID)
     const script = settings.hooks?.[hook]?.trim()
@@ -137,11 +166,13 @@ export class Lifecycle {
     const task = this.coordinator.getTask(taskID)
     if (!task) return
     if (isEnded(task)) return this.cleanup(taskID)
+    // Checked again before each step: the task may be paused while a hook runs.
+    if (task.paused) return
     const settings = await this.coordinator.getSettings(task.projectID)
     for (const key of enteredKeys(task, previous)) {
       const latest = this.coordinator.getTask(taskID)
       const script = settings.hooks?.[key]?.trim()
-      if (!latest || !script) continue
+      if (!latest || latest.paused || !script) continue
       const sha = latest.pr?.headSha
       if (sha && latest.hookShas?.[key] === sha) continue // already ran for this commit
       await this.runHook(latest, key, script, settings)
@@ -149,7 +180,9 @@ export class Lifecycle {
     }
     const latest = this.coordinator.getTask(taskID)
     if (
-      latest?.status === "refining" &&
+      latest &&
+      !latest.paused &&
+      latest.status === "refining" &&
       latest.subStatus === "responding_to_feedback" &&
       latest.pr?.headSha &&
       latest.lastFeedbackSha !== latest.pr.headSha
@@ -309,6 +342,11 @@ export class Lifecycle {
 
 function invalidState(text: string, task: Task) {
   return new CoordinatorError("invalid_state", text, { status: task.status })
+}
+
+/** While paused, only Unpause and Abandon act on a task. */
+export function refuseWhilePaused(task: Task) {
+  if (task.paused) throw invalidState("The task is paused; unpause it first", task)
 }
 
 function withWarning(warnings: string[], warning: string): string[] {

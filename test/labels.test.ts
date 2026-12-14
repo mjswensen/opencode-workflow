@@ -59,6 +59,14 @@ describe("attentionOf", () => {
     for (const status of ["complete", "closed", "abandoned"] as const) expect(attentionOf({ status })).toBeUndefined()
   })
 
+  test("is undefined while paused, even with an open question", () => {
+    const paused = { at: 1 }
+    expect(attentionOf({ status: "draft", paused })).toBeUndefined()
+    expect(attentionOf({ status: "ready_to_merge", paused })).toBeUndefined()
+    expect(attentionOf({ status: "refining", subStatus: "responding_to_feedback", paused })).toBeUndefined()
+    expect(attentionOf({ status: "implementing", paused }, true)).toBeUndefined()
+  })
+
   test("an open question or permission prompt overrides the status", () => {
     expect(attentionOf({ status: "implementing" }, true)).toBe("asking")
     expect(attentionOf({ status: "draft" }, true)).toBe("asking")

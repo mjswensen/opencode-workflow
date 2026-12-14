@@ -66,9 +66,13 @@ export function chooseServers(servers: readonly ServerCandidate[]): Map<string, 
 }
 
 /** How many tasks need the user, counting only servers that are connected. */
-export const attentionCount = (tasks: readonly { task: Pick<Task, "status" | "subStatus">; online: boolean }[]) =>
-  tasks.filter(({ task, online }) => online && (task.status === "failed" || task.subStatus === "responding_to_feedback"))
-    .length
+export const attentionCount = (
+  tasks: readonly { task: Pick<Task, "status" | "subStatus"> & Partial<Pick<Task, "paused">>; online: boolean }[],
+) =>
+  tasks.filter(
+    ({ task, online }) =>
+      online && !task.paused && (task.status === "failed" || task.subStatus === "responding_to_feedback"),
+  ).length
 
 /** A card's server is offline when the app no longer has a live connection to it; its card is kept, dimmed. */
 export const isOnline = (server: { connected: boolean } | undefined) => server?.connected === true
