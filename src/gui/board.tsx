@@ -631,11 +631,21 @@ function Card(props: {
       <Show when={task().sessions.length || task().adhocSessions?.length}>
         <div class="ocwf-sessions">
           <For each={task().sessions}>
-            {(session, index) => (
-              <button type="button" class="ocwf-session" onClick={() => openSession(session.id)} disabled={ended() || !online()}>
-                {session.kind === "implement" ? "Implement" : `Feedback ${index()}`}
-              </button>
-            )}
+            {(session, index) => {
+              const running = () => props.store.sessionRunning(props.entry, session.id)
+              return (
+                <button
+                  type="button"
+                  class="ocwf-session"
+                  data-running={running() ? "" : undefined}
+                  title={running() ? "Working" : undefined}
+                  onClick={() => openSession(session.id)}
+                  disabled={ended() || !online()}
+                >
+                  {session.kind === "implement" ? "Implement" : `Feedback ${index()}`}
+                </button>
+              )
+            }}
           </For>
           <For each={task().adhocSessions}>
             {(session, index) => {
@@ -643,12 +653,15 @@ function Card(props: {
                 const kind = props.store.askingKind(props.entry, session.id)
                 return kind && (kind === "question" ? "Waiting for your answer" : "Waiting for your permission")
               }
+              // A session blocked on the user still counts as running; the waiting mark says more, so it wins.
+              const running = () => !waiting() && props.store.sessionRunning(props.entry, session.id)
               return (
                 <button
                   type="button"
                   class="ocwf-session"
                   data-waiting={waiting() ? "" : undefined}
-                  title={waiting()}
+                  data-running={running() ? "" : undefined}
+                  title={waiting() ?? (running() ? "Working" : undefined)}
                   onClick={() => openSession(session.id)}
                   disabled={ended() || !online()}
                 >
