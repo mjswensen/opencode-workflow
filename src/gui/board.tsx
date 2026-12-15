@@ -188,7 +188,8 @@ export function Board(props: { ctx: Ctx; store: TaskStore; close: () => void }) 
           <ui.Tooltip value="Reload">
             <ui.IconButton icon="refresh" label="Reload" variant="ghost" onClick={() => void store.reload()} />
           </ui.Tooltip>
-          <ui.Tooltip value="Close" keys={["Esc"]}>
+          {/* The host closes dialogs on Escape; this isn't our command, so read the chord's labels by name. */}
+          <ui.Tooltip value="Close" keys={ctx.keybinds.keys("escape")}>
             <ui.IconButton icon="close" label="Close" variant="ghost" onClick={props.close} />
           </ui.Tooltip>
         </div>
