@@ -17,6 +17,13 @@ const DEFAULT_MODEL = "default"
 // How often the auto-start status is refreshed while Settings is open.
 const AUTO_START_REFRESH_MS = 10_000
 
+// The commands `gui.tsx` adds, in the order the Shortcuts section lists them.
+const SHORTCUTS = [
+  { command: "board", title: "Open board", description: "Opens the Workflow board from anywhere." },
+  { command: "next-task", title: "Next task that needs me", description: "Opens the top inbox item." },
+  { command: "new-task", title: "New task", description: "Starts a task for an issue." },
+] as const
+
 /** The enabled chat models in a project's directory, as `provider/model` options sorted by provider then name. */
 async function listModels(ctx: Ctx, serverID: string, directory: string) {
   const server = ctx.servers.get(serverID)
@@ -314,6 +321,29 @@ export function SettingsView(props: { ctx: Ctx; store: TaskStore }) {
           </For>
         </ui.SettingsSection>
       </Show>
+
+      <ui.SettingsSection
+        title="Shortcuts"
+        footer={<p class="ocwf-muted">These apply in every project. Change them in Settings &gt; Shortcuts.</p>}
+      >
+        <For each={SHORTCUTS}>
+          {(shortcut, i) => {
+            // The effective binding, so a chord the user changed shows as they set it.
+            const keys = () => props.ctx.keybinds.keybind(`${props.ctx.id}.${shortcut.command}`)
+            return (
+              <ui.SettingsRow
+                id={i() === 0 ? "workflow-shortcuts" : undefined}
+                title={shortcut.title}
+                description={shortcut.description}
+              >
+                <Show when={keys().length} fallback={<span class="ocwf-muted">Not set</span>}>
+                  <ui.Keybind keys={keys()} />
+                </Show>
+              </ui.SettingsRow>
+            )
+          }}
+        </For>
+      </ui.SettingsSection>
     </ui.SettingsLayout>
   )
 }

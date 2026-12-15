@@ -36,6 +36,7 @@ export default Plugin.define({
       id: "board",
       title: "Workflow: Open board",
       keywords: "kanban tasks issues pr",
+      bind: "mod+shift+j",
       run: openBoard,
     }))
 
@@ -44,7 +45,6 @@ export default Plugin.define({
       title: "Workflow: Next task that needs me",
       description: "Opens the top inbox item: the session that's asking, the feedback session, or the PR",
       keywords: "inbox attention next jump",
-      bind: "mod+shift+j",
       run: () => {
         // Across every project: the window's project filter only lives while the window is open.
         const top = store.inbox()[0]
@@ -76,6 +76,7 @@ export default Plugin.define({
           { id: "workflow-feedback-prompt", title: "Feedback prompt", keywords: "workflow prompt review" },
           { id: "workflow-branch", title: "Branch name", keywords: "workflow worktree" },
           { id: "workflow-hook-awaiting_review", title: "On Awaiting review hook", keywords: "workflow label script" },
+          { id: "workflow-shortcuts", title: "Shortcuts", keywords: "workflow keyboard keybind hotkey" },
         ]
       },
       render: () => <SettingsView ctx={ctx} store={store} />,
