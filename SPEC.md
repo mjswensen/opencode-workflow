@@ -243,8 +243,8 @@ The GUI part lives in `src/gui.tsx` and `src/gui/`. It's built with Vite to `dis
 
 - **Entry points:**
   - A `TitlebarItem` ("Workflow", or "Workflow (N need you)") toggles the board. It sits in the upper right with horizontal tabs, or in the sidebar footer with vertical tabs.
-  - Palette commands **Workflow: Open board** and **Workflow: New task**.
-  - **Workflow: Next task that needs me** (default keybind `mod+shift+j`) opens the top inbox item's target across every project, or shows a "Nothing needs you right now" toast. If the target is the board, it opens the window on the Board view.
+  - Palette commands **Workflow: Open board** (default keybind `mod+shift+j`) and **Workflow: New task**.
+  - **Workflow: Next task that needs me** (palette only, no default keybind) opens the top inbox item's target across every project, or shows a "Nothing needs you right now" toast. If the target is the board, it opens the window on the Board view.
 - **Board container:** opened with `ctx.dialogs.open`.
   - The host supplies the backdrop, Escape handling, click-outside and a full-viewport, centered layer.
   - The board renders its own container at `100vw − 32px` by `100vh − 32px`, instead of `ui.Dialog`, whose largest size is 880×680.
@@ -300,7 +300,7 @@ The GUI part lives in `src/gui.tsx` and `src/gui/`. It's built with Vite to `dis
   - **Project filter:** lists the projects of every shown server, keyed by server and project ID, with the server's name after the project when more than one server is in use. Projects with tasks on the board come first, then the rest, each group by name (`projectFilterOptions` in `labels.ts`). A project with tasks shows their count after its name, as in "web (3)". Every column counts, whatever the filter. The count is plain text because `Ui.Select` options are strings. Projects of servers hidden in Settings › Servers are still listed, because plugins can't see that flag.
 - **Settings:** a `SettingsPage` named "Workflow".
   - It has a server picker (shown when more than one server is available, defaulting to the sidecar), a project picker for that server, defaulting to the focused session's project, and a Save action. Each coordinator stores the settings of its own projects; nothing is copied between machines.
-  - Its sections are Sessions (prompts, agent, model, and an **Open started sessions** switch), Worktree (branch name, base ref, issue ID pattern), Polling, Auto-start (the command, plus the latest run's error and output tail and any invalid IDs, refreshed every 10 seconds), and Hooks (timeout plus one script per status and sub-status).
+  - Its sections are Sessions (prompts, agent, model, and an **Open started sessions** switch), Worktree (branch name, base ref, issue ID pattern), Polling, Auto-start (the command, plus the latest run's error and output tail and any invalid IDs, refreshed every 10 seconds), and Hooks (timeout plus one script per status and sub-status). A last Shortcuts section lists each command with its effective keybind from `ctx.keybinds.keybind` as `Ui.Keybind` chips ("Not set" when unbound); it isn't per project and has nothing to save. Rebinding happens in the host's Settings > Shortcuts.
   - Empty fields are saved as unset.
 
 ## Build order
