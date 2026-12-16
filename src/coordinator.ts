@@ -1,4 +1,4 @@
-import { DEFAULT_ISSUE_ID_PATTERN, ENDED_STATUSES, Settings, type Task } from "./schema.js"
+import { DEFAULT_ISSUE_ID_PATTERN, ENDED_STATUSES, NOTE_MAX_LENGTH, normalizeNote, Settings, type Task } from "./schema.js"
 import type { Store } from "./store.js"
 
 export class CoordinatorError<T extends string, D> extends Error {
@@ -100,6 +100,12 @@ export class Coordinator {
       const moved = changed.status !== current.status || changed.subStatus !== current.subStatus
       return this.persist({ ...changed, updatedAt: now, ...(moved ? { statusSince: now } : {}) }, current)
     })
+  }
+
+  /** Sets or, when empty, clears the task's note. Line breaks become spaces, so the note stays on one line. */
+  setNote(taskID: string, note: string | undefined) {
+    const text = normalizeNote(note ?? "").slice(0, NOTE_MAX_LENGTH)
+    return this.updateTask(taskID, (task) => ({ ...task, note: text || undefined }))
   }
 
   /** Forgets a task. Only the record is removed; its worktree and sessions are left alone. */

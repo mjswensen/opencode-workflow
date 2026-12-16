@@ -151,6 +151,8 @@ export default Plugin.define({
           ["not_found", "invalid_state", "github_failed"] as const,
           context.error,
         ),
+      setNote: ({ taskID, note }, context) =>
+        declared(async () => ({ task: await coordinator.setNote(taskID, note) }), ["not_found"] as const, context.error),
       deleteTask: ({ taskID }, context) =>
         declared(
           async () => {
