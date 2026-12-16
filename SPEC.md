@@ -258,6 +258,7 @@ The GUI part lives in `src/gui.tsx` and `src/gui/`. It's built with Vite to `dis
   - Everything else: `statusSince`, which the coordinator stamps whenever status or sub-status changes. Tasks stored before it existed fall back to `updatedAt`.
   - Each row shows the project avatar, the server's name (when there are several), the issue ID, the PR title, and the next step (`nextStep`). It also has the card's ⋯ menu.
   - Clicking a row opens its target: the session that's asking; the latest feedback session (preferring the current head's) for feedback; the PR for drafts and ready to merge; for Failed, the latest session, else the PR. With nothing to open, it switches to the Board view. Opening a session closes the window.
+  - A PR opens in OpenCode's built-in browser. The browser pane belongs to a session, so the row first focuses the task's latest session as a tab (closing the window), then opens the PR in that session's pane once it can. The system browser opens it instead when the task has no session, the browser plugin isn't running (as on the web), or the pane can't open it within 5 seconds.
   - With nothing to show: "Nothing needs you right now".
 - **New task:**
   - A server picker (`dialogs.select`), shown only when more than one server can take tasks. It defaults to the focused session's server if it can, then the last server used (kept in the GUI's `ctx.storage`), then the sidecar. A filtered project fixes the server and skips the picker.
@@ -268,7 +269,7 @@ The GUI part lives in `src/gui.tsx` and `src/gui/`. It's built with Vite to `dis
 - **Cards** show:
   - the project avatar, then the server's name when cards from more than one server are on the board, then the issue ID, then an "auto-started" marker for tasks the auto-start command created
   - a sub-status chip (Refining) or an end-state chip
-  - the PR link (opened externally) and the branch
+  - the PR link and the branch. The link opens the PR as an inbox row does: in the built-in browser beside the task's latest session, closing the window, with the same fallbacks to the system browser. An ended task or an offline server always uses the system browser, since its sessions can't open.
   - the feedback list
   - the failure (expandable, with output)
   - any polling error and the last 3 warnings
