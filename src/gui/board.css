@@ -308,6 +308,13 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/*
+ * The border color is translucent, so the black-or-white pick above reads its unblended lightness and picks wrong
+ * (black on a dark board). Over that band, use the theme's own text color, which is made to sit on the card.
+ */
+.ocwf-card:not([data-attention]) .ocwf-card-note {
+  color: var(--v2-text-text-base);
+}
 /* A card's main action for its status, such as marking a draft PR ready. */
 .ocwf-actions {
   display: flex;
