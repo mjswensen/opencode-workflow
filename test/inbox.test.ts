@@ -100,17 +100,18 @@ describe("targetOf", () => {
 
   test("falls back to the PR before any feedback session exists", () => {
     const t = task({ status: "refining", subStatus: "responding_to_feedback", pr })
-    expect(targetOf(t, "feedback")).toEqual({ kind: "pr", url: pr.url })
+    expect(targetOf(t, "feedback")).toEqual({ kind: "pr", url: pr.url, session: "ses_impl" })
   })
 
-  test("opens the PR for drafts and ready-to-merge tasks", () => {
-    expect(targetOf(task({ status: "draft", pr }), "review_draft")).toEqual({ kind: "pr", url: pr.url })
-    expect(targetOf(task({ status: "ready_to_merge", pr }), "merge")).toEqual({ kind: "pr", url: pr.url })
+  test("opens the PR for drafts and ready-to-merge tasks, in the pane of the latest session", () => {
+    expect(targetOf(task({ status: "draft", pr }), "review_draft")).toEqual({ kind: "pr", url: pr.url, session: "ses_impl" })
+    const withFeedback = task({ status: "ready_to_merge", pr, sessions: [implement, feedback("ses_f")] })
+    expect(targetOf(withFeedback, "merge")).toEqual({ kind: "pr", url: pr.url, session: "ses_f" })
   })
 
   test("a failed task opens its latest session, else its PR, else the board", () => {
     expect(targetOf(task({ status: "failed" }), "failed")).toEqual({ kind: "session", id: "ses_impl" })
-    expect(targetOf(task({ status: "failed", sessions: [], pr }), "failed")).toEqual({ kind: "pr", url: pr.url })
+    expect(targetOf(task({ status: "failed", sessions: [], pr }), "failed")).toEqual({ kind: "pr", url: pr.url, session: undefined })
     expect(targetOf(task({ status: "failed", sessions: [] }), "failed")).toEqual({ kind: "board" })
   })
 })

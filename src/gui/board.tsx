@@ -1,5 +1,6 @@
 import type { Plugin } from "@opencode/plugin/gui"
-import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js"
+import { Browser } from "@opencode/plugin/gui/browser"
+import { createEffect, createMemo, createResource, createRoot, createSignal, For, Show } from "solid-js"
 import { ENDED_STATUSES, PAUSABLE_STATUSES } from "../schema.js"
 import { INBOX_GROUPS, type InboxItem, type InboxTarget } from "./inbox.js"
 import {
@@ -270,20 +271,55 @@ export function Board(props: { ctx: Ctx; store: TaskStore; close: () => void }) 
 }
 
 /**
- * Opens an inbox item's target: its session as a focused tab, its PR in the browser, or the board, for a task with
- * neither. Returns whether a session tab opened, so the window can close behind it.
+ * Opens an inbox item's target: its session as a focused tab, its PR in the built-in browser (else the system
+ * browser), or the board, for a task with neither. Returns whether a session tab opened, so the window can close
+ * behind it.
  */
 export function openTarget(ctx: Ctx, store: TaskStore, server: string, target: InboxTarget, showBoard: () => void) {
   if (target.kind === "session") {
     ctx.tabs.open({ server, id: target.id }, { focus: true })
     return true
   }
-  if (target.kind === "pr") void ctx.system.openExternal(target.url)
-  else {
-    store.view.set("board")
-    showBoard()
-  }
+  if (target.kind === "pr") return openInBrowser(ctx, server, target.session, target.url)
+  store.view.set("board")
+  showBoard()
   return false
+}
+
+/** How long to wait for the session's browser pane before falling back to the system browser. */
+const PANE_TIMEOUT = 5000
+
+/**
+ * Opens a URL in the built-in browser pane of a session, which it focuses as a tab first: the pane belongs to a
+ * session. Uses the system browser when there's no session or the browser plugin isn't running (as on the web), or
+ * when the pane can't open the URL in time. Returns whether the session tab opened.
+ */
+function openInBrowser(ctx: Ctx, server: string, sessionID: string | undefined, url: string) {
+  const browser = ctx.use(Browser)()
+  if (!sessionID || browser.status !== "active") {
+    void ctx.system.openExternal(url)
+    return false
+  }
+  ctx.tabs.open({ server, id: sessionID }, { focus: true })
+  // The tab mounts its session, and the pane attaches to it, after this returns.
+  createRoot((dispose) => {
+    let done = false
+    const finish = (open: () => void) => {
+      if (done) return
+      done = true
+      clearTimeout(timeout)
+      open()
+      queueMicrotask(dispose)
+    }
+    const timeout = setTimeout(() => finish(() => void ctx.system.openExternal(url)), PANE_TIMEOUT)
+    createEffect(() => {
+      const session = ctx.sessions.current()
+      if (session?.server.id !== server || session.id !== sessionID) return
+      if (!browser.value.canOpen(session, url)) return
+      finish(() => browser.value.open(session, url))
+    })
+  })
+  return true
 }
 
 /** The tasks that need the user, grouped by how much they block, oldest first. */
@@ -537,7 +573,14 @@ function Card(props: {
 }) {
   const ctx = props.ctx
   const ui = ctx.ui
-  const { task, online, ended, busy, menu, openSession, attention, step, canMarkReady, markReady } = useTaskActions(props)
+  const { task, server, online, ended, busy, menu, openSession, attention, step, canMarkReady, markReady } =
+    useTaskActions(props)
+  // Like the inbox: in the built-in browser beside the latest session. An ended task's sessions are archived and an
+  // offline server's can't open, as the session buttons show, so those use the system browser.
+  const openPr = (url: string) => {
+    const session = ended() || !online() ? undefined : task().sessions.at(-1)?.id
+    if (openInBrowser(ctx, server(), session, url)) props.close()
+  }
 
   return (
     <article
@@ -601,7 +644,7 @@ function Card(props: {
       <div class="ocwf-meta">
         <Show when={task().pr}>
           {(pr) => (
-            <a href={pr().url} onClick={(e) => (e.preventDefault(), void ctx.system.openExternal(pr().url))}>
+            <a href={pr().url} onClick={(e) => (e.preventDefault(), openPr(pr().url))}>
               PR #{pr().number}
             </a>
           )}

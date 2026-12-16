@@ -11,8 +11,14 @@ export const INBOX_GROUPS: { id: string; title: string; reasons: Attention[] }[]
   { id: "merge", title: "Ready to merge", reasons: ["merge"] },
 ]
 
-/** What clicking an inbox row opens. `board` shows the card, for a task with no session or PR to open. */
-export type InboxTarget = { kind: "session"; id: string } | { kind: "pr"; url: string } | { kind: "board" }
+/**
+ * What clicking an inbox row opens. `board` shows the card, for a task with no session or PR to open. A PR opens in
+ * the built-in browser pane of `session`, the task's latest session, when there is one.
+ */
+export type InboxTarget =
+  | { kind: "session"; id: string }
+  | { kind: "pr"; url: string; session?: string }
+  | { kind: "board" }
 
 export interface InboxItem<E> {
   entry: E
@@ -36,7 +42,9 @@ function sinceOf(task: Task, reason: Attention, asking?: Asking) {
 
 /** The most relevant thing to open for a task that needs the user. */
 export function targetOf(task: Task, reason: Attention, asking?: Asking): InboxTarget {
-  const pr: InboxTarget | undefined = task.pr ? { kind: "pr", url: task.pr.url } : undefined
+  const pr: InboxTarget | undefined = task.pr
+    ? { kind: "pr", url: task.pr.url, session: task.sessions.at(-1)?.id }
+    : undefined
   const session = (id: string | undefined): InboxTarget | undefined => (id ? { kind: "session", id } : undefined)
   switch (reason) {
     case "asking":
