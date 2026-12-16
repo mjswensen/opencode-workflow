@@ -11,7 +11,7 @@ You give it an issue ID. It then:
 - runs your hook scripts as the task changes status;
 - archives the sessions and removes the worktree when the PR is merged or closed.
 
-![The Workflow board: one column per status. The Draft, Refining and Ready to merge cards are tinted because they need you, and each ends with a footer naming the next step.](docs/board.png)
+![The Workflow board: one column per status. The Draft and Refining cards that need you are tinted and end with a footer naming the next step, and the Draft card has a Mark ready for review button. A Refining card lists its failing CI checks and unresolved review threads, and two Implementing cards carry a note above them.](docs/board.png)
 
 [SPEC.md](SPEC.md) has the full design.
 
