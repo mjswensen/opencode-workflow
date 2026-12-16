@@ -288,6 +288,26 @@
   font-weight: 530;
   line-height: 1.35;
 }
+/*
+ * The user's note: the next-step band's twin across the top of the card, in the same color. A card that isn't waiting
+ * on the user has no attention color, so its note takes the card's border color. It's the card's first child, so
+ * negative margins pull it out over the card's 10px padding.
+ */
+.ocwf-card-note {
+  --ocwf-note-bg: var(--ocwf-attention-border, var(--v2-border-border-base));
+  margin: -10px -10px 2px;
+  padding: 5px 10px;
+  border-radius: 7px 7px 0 0;
+  background: var(--ocwf-note-bg);
+  color: var(--v2-text-text-base);
+  color: lch(from var(--ocwf-note-bg) calc((49.44 - l) * infinity) 0 0);
+  font-size: 12px;
+  font-weight: 530;
+  line-height: 1.35;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 /* A card's main action for its status, such as marking a draft PR ready. */
 .ocwf-actions {
   display: flex;

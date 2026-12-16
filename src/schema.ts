@@ -111,12 +111,20 @@ export const Pr = z.object({
   headSha: z.string().optional(),
 })
 
+/** The longest note a card can have. */
+export const NOTE_MAX_LENGTH = 256
+
+/** A note as stored: one line, with runs of whitespace (line breaks included) collapsed and the ends trimmed. */
+export const normalizeNote = (note: string) => note.replace(/\s+/g, " ").trim()
+
 export const Task = z.object({
   /** `<projectID>/<issueID>/<createdAt>` — unique even when an issue is worked on again later. */
   id: z.string(),
   projectID: z.string(),
   projectDirectory: z.string(),
   issueID: z.string(),
+  /** The user's one-line note, shown at the top of the card. Never part of the task's state. */
+  note: z.string().max(NOTE_MAX_LENGTH).optional(),
   /** Created by the project's auto-start command rather than New task. */
   autoStarted: z.boolean().optional(),
   status: Status,

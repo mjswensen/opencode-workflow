@@ -93,6 +93,31 @@ describe("updateTask", () => {
   })
 })
 
+describe("setNote", () => {
+  test("sets the note on one line, and clears it when empty", async () => {
+    const { coordinator } = setup()
+    const task = await coordinator.createTask(input)
+    const noted = await coordinator.setNote(task.id, "  waiting on\n design  ")
+    expect(noted.note).toBe("waiting on design")
+    expect(noted.status).toBe(task.status)
+    const cleared = await coordinator.setNote(task.id, "   ")
+    expect("note" in cleared).toBe(false)
+    await coordinator.setNote(task.id, "again")
+    expect("note" in (await coordinator.setNote(task.id, undefined))).toBe(false)
+  })
+
+  test("keeps at most 256 characters", async () => {
+    const { coordinator } = setup()
+    const task = await coordinator.createTask(input)
+    expect((await coordinator.setNote(task.id, "x".repeat(300))).note).toHaveLength(256)
+  })
+
+  test("fails for unknown tasks", async () => {
+    const { coordinator } = setup()
+    expect((await rejection(coordinator.setNote("nope", "x"))).type).toBe("not_found")
+  })
+})
+
 describe("deleteTask", () => {
   test("removes the record from memory and storage", async () => {
     const { kv, coordinator } = setup()

@@ -1,6 +1,6 @@
 import { Rpc } from "@opencode/plugin/rpc"
 import { z } from "zod"
-import { AutoStartStatus, HookKey, Settings, Task } from "./schema.js"
+import { AutoStartStatus, HookKey, NOTE_MAX_LENGTH, Settings, Task } from "./schema.js"
 
 const Empty = z.object({})
 const TaskRef = z.object({ taskID: z.string() })
@@ -105,6 +105,12 @@ export const Workflow = Rpc.define({
         invalid_state: z.object({ status: z.string() }),
         github_failed: z.object({ message: z.string() }),
       },
+    },
+    /** Sets the card's note, trimmed to one line; an empty or missing note clears it. Allowed in any status. */
+    setNote: {
+      input: z.object({ taskID: z.string(), note: z.string().max(NOTE_MAX_LENGTH).optional() }),
+      output: z.object({ task: Task }),
+      errors: { not_found: TaskRef },
     },
     /** Removes a task record only. Its worktree and sessions are left alone. */
     deleteTask: {

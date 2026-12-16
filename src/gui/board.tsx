@@ -1,7 +1,7 @@
 import type { Plugin } from "@opencode/plugin/gui"
 import { Browser } from "@opencode/plugin/gui/browser"
 import { createEffect, createMemo, createResource, createRoot, createSignal, For, Show } from "solid-js"
-import { ENDED_STATUSES, PAUSABLE_STATUSES } from "../schema.js"
+import { ENDED_STATUSES, NOTE_MAX_LENGTH, normalizeNote, PAUSABLE_STATUSES } from "../schema.js"
 import { INBOX_GROUPS, type InboxItem, type InboxTarget } from "./inbox.js"
 import {
   attentionOf,
@@ -493,9 +493,46 @@ function useTaskActions(props: { ctx: Ctx; store: TaskStore; entry: ServerTask; 
     }
   }
 
+  /** Asks for the note, starting from the current one, until it fits or the user cancels. */
+  const editNote = async () => {
+    let value = task().note ?? ""
+    for (;;) {
+      const input = await ctx.dialogs.prompt({
+        title: `${value ? "Edit" : "Add"} note for ${task().issueID}`,
+        description: `One line, up to ${NOTE_MAX_LENGTH} characters. It shows at the top of the card.`,
+        placeholder: "Note",
+        value,
+        submit: "Save note",
+      })
+      if (input === undefined) return
+      value = normalizeNote(input)
+      if (value.length <= NOTE_MAX_LENGTH) break
+      ctx.toast.show({
+        variant: "error",
+        title: "That note is too long",
+        description: `Notes can be up to ${NOTE_MAX_LENGTH} characters; this one has ${value.length}.`,
+      })
+    }
+    await run("Could not save the note", () => rpc().setNote({ ...taskID(), note: value }))
+  }
+
+  const noteItems = () =>
+    task().note
+      ? [
+          { label: "Edit Note", icon: "edit" as const, onSelect: () => void editNote() },
+          {
+            label: "Clear Note",
+            icon: "outline-xmark" as const,
+            onSelect: () => void run("Could not clear the note", () => rpc().setNote(taskID())),
+          },
+        ]
+      : [{ label: "Add Note", icon: "edit" as const, onSelect: () => void editNote() }]
+
   const menu = () => {
     const t = task()
-    const items: { label: string; icon?: Parameters<typeof ctx.ui.Icon>[0]["name"]; onSelect(): void }[] = []
+    const items: { label: string; icon?: Parameters<typeof ctx.ui.Icon>[0]["name"]; onSelect(): void }[] = [
+      ...noteItems(),
+    ]
     // A paused task is on hold: only Unpause and Abandon act on it.
     if (t.paused && !ended()) {
       items.push({
@@ -589,6 +626,13 @@ function Card(props: {
       data-offline={online() ? undefined : ""}
       data-paused={task().paused ? "" : undefined}
     >
+      <Show when={task().note}>
+        {(note) => (
+          <header class="ocwf-card-note" title={note()}>
+            {note()}
+          </header>
+        )}
+      </Show>
       <div class="ocwf-card-head">
         <ProjectAvatar ui={ui} name={props.project.name} icon={props.project.icon} />
         <Show when={props.badge}>{(name) => <span class="ocwf-server">{name()}</span>}</Show>

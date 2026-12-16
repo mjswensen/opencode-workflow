@@ -187,7 +187,7 @@ Abandon asks for confirmation.
   - On-enter hooks and automatic feedback sessions. `Lifecycle` checks before each hook and before a feedback session, so a hook already running finishes, but the ones after it are skipped, not deferred.
   - Initializing. The engine stops at the next step boundary (before the branch or the implement session). A step already under way, such as `worktree.create` with the setup script, finishes and records its result.
 - **What keeps going:** agent sessions already running aren't interrupted, and the `FeedbackWatcher` keeps the stalled-feedback flag current.
-- **Manual actions:** only Unpause and Abandon. `retryTask`, `startFeedbackSession`, `startAdhocSession`, `rerunHook`, `refreshTask` and `markPrReady` refuse a paused task with `invalid_state`.
+- **Manual actions:** only Unpause and Abandon, besides editing the card's note. `retryTask`, `startFeedbackSession`, `startAdhocSession`, `rerunHook`, `refreshTask` and `markPrReady` refuse a paused task with `invalid_state`.
 - **Unpause:** clears the flag, then continues Initializing with `engine.start`, or polls the task at once with `poller.pollNow`. A status change from that poll runs the usual hooks and feedback session. Clearing the flag is itself a task change, so a feedback session still owed for the current head SHA starts then, too.
 - **Abandon** clears the flag in the same write, so cleanup runs. A failure while Initializing clears it too, since Failed can't be paused.
 - **Restart:** the flag is stored, so a paused task stays paused. `Engine.recover` doesn't resume a paused Initializing task. One interrupted before its worktree was recorded is still marked Failed, and unpaused.
@@ -207,6 +207,7 @@ Abandon asks for confirmation.
 - `rerunHook`
 - `refreshTask`
 - `markPrReady`
+- `setNote`, which sets the card's note (one line, up to 256 characters) or clears it when empty. It works in any status, paused or not, and never changes the task's state
 - `deleteTask`, which removes only the record and leaves the worktree and sessions alone
 - `getSettings`
 - `saveSettings`
@@ -267,6 +268,7 @@ The GUI part lives in `src/gui.tsx` and `src/gui/`. It's built with Vite to `dis
   - There's no duplicate-issue check across servers; the same project isn't expected on two machines.
   - Errors appear as toasts.
 - **Cards** show:
+  - the user's note, when set: a band across the top of the card, styled like the next-step footer and in the same color (the card's border color when it isn't waiting on the user), cut to one line with the full text in its tooltip
   - the project avatar, then the server's name when cards from more than one server are on the board, then the issue ID, then an "auto-started" marker for tasks the auto-start command created
   - a sub-status chip (Refining) or an end-state chip
   - the PR link and the branch. The link opens the PR as an inbox row does: in the built-in browser beside the task's latest session, closing the window, with the same fallbacks to the system browser. An ended task or an offline server always uses the system browser, since its sessions can't open.
@@ -278,7 +280,7 @@ The GUI part lives in `src/gui.tsx` and `src/gui/`. It's built with Vite to `dis
 - **Cards waiting on the user** get a colored border and tint from the `--v2-state-*` variables: Draft (info), Responding to feedback (warning), Ready to merge (success) and Failed (danger). A Responding to feedback card whose feedback session stopped without pushing is purple instead (`feedback_stalled`). A card whose workflow sessions (not ad-hoc ones) have an open question or permission prompt is orange (`--v2-orange-100`/`300`, or `1200`/`900` in the dark scheme) whatever its status. The window task store reads these from each server's synced data (`ctx.servers.get(server).data`, `session.form` and `session.permission`) for every open task, whether or not the window is open. It fetches each session's lists once per connection and then follows events. `attentionOf` in `labels.ts` defines this set, and the notifications below use the same function, without the question case.
 - **Next step footer:** each card waiting on the user ends with a footer naming what to do next. The text comes from `nextStep` in `labels.ts`, which the inbox shares: answer the question, or approve or deny the permission request, in the named session (for example "Feedback 1"); fix the problem, then retry (Failed); review the draft PR and mark it ready (Draft); check that the feedback session fixes what the PR needs (Responding to feedback); check the reply of a feedback session that finished without pushing; merge the PR (Ready to merge). Offline cards show no footer, matching their color.
 - **Paused cards** show a **Paused** chip and a muted, dashed border. `attentionOf` returns nothing for them, even while a session asks a question, so they get no attention color or footer, and drop out of the inbox, Next task and notifications. The titlebar count (`attentionCount`) leaves them out too. A session button still shows its orange dot. Unpausing doesn't notify, since nothing new happened; a later status change does.
-- **Card actions** (in a menu). A paused card offers only Unpause and Abandon:
+- **Card actions** (in a menu). Every card first offers **Add Note**, or **Edit Note** and **Clear Note** when it has one. The note is a single-line prompt; one over 256 characters is refused with a toast and asked for again. Besides those, a paused card offers only Unpause and Abandon:
   - Pause (Initializing through Ready to merge)
   - Check now
   - Retry (when the task has Failed)
