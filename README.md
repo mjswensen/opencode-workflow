@@ -28,7 +28,7 @@ Install the plugin from the `release` branch. This adds it to your **global** co
 opencode plugin add github:mjswensen/opencode-workflow#release
 ```
 
-The `release` branch holds the built plugin, including the Desktop GUI in `dist/`, which is gitignored on `main`. A GitHub Action (`.github/workflows/release.yml`) runs the checks, builds the plugin and updates `release` on every push to `main`. Because the config entry follows a branch, OpenCode checks for a newer build at startup and every 24 hours, installs it and reloads the plugin. Run `opencode plugin update` to update right away.
+The `release` branch holds the built plugin, including the Desktop GUI bundle `gui/workflow.js`, which is gitignored on `main`. A GitHub Action (`.github/workflows/release.yml`) runs the checks, builds the plugin and updates `release` on every push to `main`. Because the config entry follows a branch, OpenCode checks for a newer build at startup and every 24 hours, installs it and reloads the plugin. Run `opencode plugin update` to update right away.
 
 Then turn off idle unloading in the same file:
 
@@ -140,7 +140,7 @@ To run a local checkout instead of the `release` build, build the GUI and point 
 
 ```sh
 bun install
-bun run build      # builds the Desktop GUI to dist/gui-experimental.cjs
+bun run build      # bundles the Desktop GUI to gui/workflow.js
 ```
 
 ```jsonc
@@ -152,10 +152,9 @@ bun run build      # builds the Desktop GUI to dist/gui-experimental.cjs
 ```sh
 bun test           # unit tests: status rules, poller, engine, lifecycle, auto-start, storage, settings form, server choice
 bun run typecheck
-bun run dev        # rebuild the GUI on change; Desktop reloads it
 ```
 
-Editing `src/*.ts` hot-reloads the server part. The coordinator resumes from storage: Initializing steps, cleanups and feedback sessions all pick up where they stopped.
+Editing `src/*.ts` hot-reloads the server part. The coordinator resumes from storage: Initializing steps, cleanups and feedback sessions all pick up where they stopped. After editing `src/desktop/`, run `bun run build` again and use **Reload** on the plugin in Settings › Extensions › Plugins. Desktop asks you to enable the GUI again whenever its files change.
 
 **Layout**
 
@@ -168,4 +167,6 @@ Editing `src/*.ts` hot-reloads the server part. The coordinator resumes from sto
 | `src/lifecycle.ts` | Hooks, feedback and ad-hoc sessions, cleanup and abandon. |
 | `src/autostart.ts` | Runs each project's auto-start command and creates its tasks. |
 | `src/rpc.ts` | The RPC contract shared by the server and the GUI. |
-| `src/gui.tsx`, `src/gui/` | The Desktop GUI: board, settings and notifications. `src/gui/servers.ts` holds the rules for showing several servers. |
+| `gui/` | The Desktop GUI's plugin folder: `plugin.toml`, the `init.js` entry, icons, and the `workflow.js` bundle `bun run build` writes. |
+| `src/desktop/` | The Desktop GUI's source: task store, board, inbox, card actions and settings page. It runs in OpenCode's plugin runtime (`@opencode/plugin`, `@opencode/ui`) and has its own `tsconfig.json`. |
+| `src/gui/` | Plain rules the GUI shares with the tests: labels and attention, the inbox, the settings form, and showing several servers (`servers.ts`). |

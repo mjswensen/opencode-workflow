@@ -1,0 +1,10 @@
+{
+  // OpenCode's plugin runtime: its globals (task, console, setTimeout) and `require("@opencode/plugin")`.
+  "extends": "@opencode/plugin/gui-experimental/tsconfig.json",
+  "compilerOptions": {
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "checkJs": false,
+    "skipLibCheck": true
+  }
+}

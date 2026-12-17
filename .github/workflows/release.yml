@@ -1,7 +1,7 @@
 # Publishes an installable build of the plugin to the `release` branch.
 #
-# `dist/` is gitignored on `main`, but OpenCode Desktop needs dist/gui-experimental.cjs. On every push to `main`,
-# this checks and builds the plugin, then commits the source plus `dist/` to `release`. Install with:
+# `gui/workflow.js` is gitignored on `main`, but OpenCode Desktop needs it: `gui/init.js` loads it. On every push to
+# `main`, this checks and builds the plugin, then commits the source plus the bundle to `release`. Install with:
 #
 #   opencode plugin add github:mjswensen/opencode-workflow#release
 #
@@ -47,7 +47,7 @@ jobs:
             delete pkg.devDependencies
             await Bun.write(file, JSON.stringify(pkg, null, 2) + "\n")
           '
-          test -f dist/gui-experimental.cjs
+          test -f gui/workflow.js
 
       - name: Commit to the release branch
         run: |
@@ -55,7 +55,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
           git add package.json
-          git add --force dist
+          git add --force gui/workflow.js
           tree=$(git write-tree)
 
           parents=()

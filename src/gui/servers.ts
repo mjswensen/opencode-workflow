@@ -11,8 +11,8 @@ export const SUPPORTED_PROTOCOLS: readonly number[] = [1]
 export const supportsProtocol = (version: unknown): version is number =>
   typeof version === "number" && SUPPORTED_PROTOCOLS.includes(version)
 
-/** The app's own server. */
-export const SIDECAR = "sidecar"
+/** The app's own server's key (`ServerInfo.key`). */
+export const LOCAL_SERVER = "local"
 
 /**
  * Tasks and projects are keyed by server and ID: the same ID can exist on two machines. Both parts are encoded so the
@@ -46,7 +46,7 @@ export interface ServerCandidate {
 const rank = (server: ServerCandidate) => (server.builtin ? 0 : server.local ? 1 : 2)
 
 /**
- * The same machine can be listed twice (the sidecar and a loopback URL, say). For each server with a ready
+ * The same machine can be listed twice (the app's own server and a loopback URL, say). For each server with a ready
  * coordinator, in list order, returns the server whose tasks stand for its machine: a connected one first, then the
  * builtin server, then a local one, then the first listed.
  */
@@ -79,7 +79,7 @@ export const isOnline = (server: { connected: boolean } | undefined) => server?.
 
 /**
  * The server a new task goes to: the focused session's server if it can take tasks, then the last one used, then
- * the sidecar, then the first that can.
+ * the app's own server, then the first that can.
  */
 export function defaultServer(input: {
   candidates: readonly string[]
@@ -87,6 +87,6 @@ export function defaultServer(input: {
   lastUsed?: string
 }): string | undefined {
   const { candidates, focused, lastUsed } = input
-  for (const id of [focused, lastUsed, SIDECAR]) if (id && candidates.includes(id)) return id
+  for (const id of [focused, lastUsed, LOCAL_SERVER]) if (id && candidates.includes(id)) return id
   return candidates[0]
 }

@@ -1,31 +1,24 @@
 import { z } from "zod"
+import { HOOK_KEYS, NOTE_MAX_LENGTH, STATUSES, SUB_STATUSES } from "./constants.js"
 
-export const STATUSES = [
-  "initializing",
-  "implementing",
-  "draft",
-  "refining",
-  "ready_to_merge",
-  "complete",
-  "closed",
-  "failed",
-  "abandoned",
-] as const
+export {
+  ENDED_STATUSES,
+  HOOK_KEYS,
+  NOTE_MAX_LENGTH,
+  PAUSABLE_STATUSES,
+  STATUSES,
+  SUB_STATUSES,
+  normalizeNote,
+} from "./constants.js"
 
 export const Status = z.enum(STATUSES)
 export type Status = z.infer<typeof Status>
 
-/** Statuses after which a task no longer blocks a new task for the same issue. */
-export const ENDED_STATUSES: readonly Status[] = ["complete", "closed", "abandoned"]
-
-/** Statuses a task can be paused in: the ones with automation still ahead of them. Failed waits for Retry instead. */
-export const PAUSABLE_STATUSES: readonly Status[] = ["initializing", "implementing", "draft", "refining", "ready_to_merge"]
-
-export const SubStatus = z.enum(["awaiting_ci", "responding_to_feedback", "awaiting_review"])
+export const SubStatus = z.enum(SUB_STATUSES)
 export type SubStatus = z.infer<typeof SubStatus>
 
 /** A status or Refining sub-status that can have an on-enter hook script. */
-export const HookKey = z.enum([...STATUSES, "awaiting_ci", "responding_to_feedback", "awaiting_review"])
+export const HookKey = z.enum(HOOK_KEYS)
 export type HookKey = z.infer<typeof HookKey>
 
 export const DEFAULT_ISSUE_ID_PATTERN = "^[A-Za-z0-9._-]+$"
@@ -110,12 +103,6 @@ export const Pr = z.object({
   title: z.string().optional(),
   headSha: z.string().optional(),
 })
-
-/** The longest note a card can have. */
-export const NOTE_MAX_LENGTH = 256
-
-/** A note as stored: one line, with runs of whitespace (line breaks included) collapsed and the ends trimmed. */
-export const normalizeNote = (note: string) => note.replace(/\s+/g, " ").trim()
 
 export const Task = z.object({
   /** `<projectID>/<issueID>/<createdAt>` — unique even when an issue is worked on again later. */
