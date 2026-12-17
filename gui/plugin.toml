@@ -1,0 +1,14 @@
+#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
+id = "opencode-workflow"
+name = "Workflow"
+version = "0.1.0"
+contract = "1.21"
+description = "A board of issue tasks: worktrees, sessions, PRs and feedback across your servers"
+# server-write: RPC calls to the coordinator. embeds: opening PRs in a session's browser pane.
+capabilities = ["server-write", "embeds"]
+
+[[stores]]
+name = "view"
+
+[[stores]]
+name = "new-task-server"

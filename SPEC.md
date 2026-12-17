@@ -8,7 +8,7 @@ Source draft: Notion page "OpenCode workflow plugin". This file is the agreed de
 
 - **Package:** a single Bun/TypeScript package with three parts:
   - `.`: the server part.
-  - `./gui-experimental`: the Desktop GUI part, built to `dist/gui-experimental.cjs`.
+  - `./gui-experimental`: the Desktop GUI part, the plugin folder `gui/` (its `plugin.toml`).
   - `./rpc`: the typed RPC contract.
 - **Loading:** the plugin is loaded as a local path in the global `opencode.json`, because Desktop only loads GUI parts from the global config. Publishing to npm comes later.
 - **Coordinator:** server instances load per location. One instance, pinned to the **home directory location**, owns every task across all projects.
@@ -238,21 +238,18 @@ Settings are per project, with no global defaults. Any value left empty or unset
 - Script timeout
 - Auto-start command
 
-## GUI (Desktop, `@opencode/plugin/gui`)
+## GUI (Desktop plugin runtime, `plugin.toml`)
 
-The GUI part lives in `src/gui.tsx` and `src/gui/`. It's built with Vite to `dist/gui-experimental.cjs` (`bun run build`).
+The GUI part is the plugin folder `gui/`: `plugin.toml` (id `opencode-workflow`, capabilities `server-write` for RPC calls and `embeds` for the browser pane), the `init.js` window half, and icons. Its source is TypeScript in `src/desktop/`, bundled by `bun run build` (Bun, CommonJS, with `@opencode/plugin` and `@opencode/ui` left to the host) to `gui/workflow.js`, which `init.js` loads. The plain rules in `src/gui/` (labels, inbox, settings form, servers) are bundled in and unit-tested. Views are `ui.*` node trees; state is plain data, and each change fires a signal whose version the views' memos read.
 
 - **Entry points:**
-  - A `TitlebarItem` ("Workflow", or "Workflow (N need you)") toggles the board. It sits in the upper right with horizontal tabs, or in the sidebar footer with vertical tabs.
+  - A titlebar item ("Workflow", or "Workflow (N)" with the count in its title) toggles the board.
   - Palette commands **Workflow: Open board** (default keybind `mod+shift+j`) and **Workflow: New task**.
   - **Workflow: Next task that needs me** (palette only, no default keybind) opens the top inbox item's target across every project, or shows a "Nothing needs you right now" toast. If the target is the board, it opens the window on the Board view.
-- **Board container:** opened with `ctx.dialogs.open`.
-  - The host supplies the backdrop, Escape handling, click-outside and a full-viewport, centered layer.
-  - The board renders its own container at `100vw − 32px` by `100vh − 32px`, instead of `ui.Dialog`, whose largest size is 880×680.
-  - It's styled with the app's `--v2-*` theme variables.
+- **Board container:** an `x-large` plugin dialog (`ctx.AddDialog`, opened with `Dialog.Open`). The host supplies the backdrop, Escape handling and click-outside. Colors are the host's semantic tokens, so they follow the theme.
 - **Board layout:**
   - Columns: Initializing, Implementing, Draft, Refining, Ready to merge, and a collapsible **Done & failed** column for Complete, Closed, Failed and Abandoned.
-  - Header: a Board / Inbox view switcher, a project filter, **New task**, Reload and Close. The view is kept between openings (in the GUI's `ctx.storage`). The project filter applies to both views.
+  - Header: a Board / Inbox view switcher, a project filter, **New task**, Reload and Close. The view is kept between openings (a `Store.Value`). The project filter applies to both views.
 - **Inbox view** (`src/gui/inbox.ts`, unit-tested): lists only the tasks that need the user, on connected servers. It groups them by how much they block: Asking, Failed, Feedback (Responding to feedback and stopped feedback sessions), Draft, Ready to merge. Within a group the oldest comes first, by when the task entered that state:
   - Asking: when this window first saw the question or permission prompt. Forms and permission requests carry no timestamp.
   - Stopped feedback: `stalledFeedback.at`.
@@ -262,9 +259,9 @@ The GUI part lives in `src/gui.tsx` and `src/gui/`. It's built with Vite to `dis
   - A PR opens in OpenCode's built-in browser. The browser pane belongs to a session, so the row first focuses the task's latest session as a tab (closing the window), then opens the PR in that session's pane once it can. The system browser opens it instead when the task has no session, the browser plugin isn't running (as on the web), or the pane can't open it within 5 seconds.
   - With nothing to show: "Nothing needs you right now".
 - **New task:**
-  - A server picker (`dialogs.select`), shown only when more than one server can take tasks. It defaults to the focused session's server if it can, then the last server used (kept in the GUI's `ctx.storage`), then the sidecar. A filtered project fixes the server and skips the picker.
-  - A project picker (`dialogs.select`) lists that server's `project.list` and defaults to the filtered project or the focused session's project.
-  - An issue ID prompt (`dialogs.prompt`) follows.
+  - A server picker (`Dialog.SelectAsync`), shown only when more than one server can take tasks. It defaults to the focused session's server if it can, then the last server used (a `Store.Value`), then the app's own server (`local`). A filtered project fixes the server and skips the picker.
+  - A project picker (`Dialog.SelectAsync`) lists that server's `GET /api/project` and defaults to the filtered project or the focused session's project.
+  - An issue ID prompt (`Dialog.PromptAsync`) follows.
   - There's no duplicate-issue check across servers; the same project isn't expected on two machines.
   - Errors appear as toasts.
 - **Cards** show:
@@ -275,11 +272,11 @@ The GUI part lives in `src/gui.tsx` and `src/gui/`. It's built with Vite to `dis
   - the feedback list
   - the failure (expandable, with output)
   - any polling error and the last 3 warnings
-  - session buttons, which open the session's tab and close the board. Ad-hoc sessions come last, as "Ask N"; one with an open question or permission prompt gets an orange dot on its button, and the card's color doesn't change
+  - session buttons, which open the session's tab and close the board. Ad-hoc sessions come last, as "Ask N"; one with an open question or permission prompt gets an orange border and a speech-bubble icon on its button, and the card's color doesn't change
   - on an unpaused Draft card with a PR, a **Mark ready for review** button (`markPrReady`). Errors appear as toasts
-- **Cards waiting on the user** get a colored border and tint from the `--v2-state-*` variables: Draft (info), Responding to feedback (warning), Ready to merge (success) and Failed (danger). A Responding to feedback card whose feedback session stopped without pushing is purple instead (`feedback_stalled`). A card whose workflow sessions (not ad-hoc ones) have an open question or permission prompt is orange (`--v2-orange-100`/`300`, or `1200`/`900` in the dark scheme) whatever its status. The window task store reads these from each server's synced data (`ctx.servers.get(server).data`, `session.form` and `session.permission`) for every open task, whether or not the window is open. It fetches each session's lists once per connection and then follows events. `attentionOf` in `labels.ts` defines this set, and the notifications below use the same function, without the question case.
+- **Cards waiting on the user** get a colored border and tint from the `status-*` tokens: Draft (info), Responding to feedback (warning), Ready to merge (success) and Failed (danger). A Responding to feedback card whose feedback session stopped without pushing has a purple border instead (`feedback_stalled`). A card whose workflow sessions (not ad-hoc ones) have an open question or permission prompt has an orange border whatever its status. The window task store reads this from the `Sessions` service's `status` (`waiting-question`, `waiting-permission`, `busy`) for every open task's sessions, whether or not the board is open. For a session the app doesn't hold, it fetches the session's forms and permission requests once per connection, again on `form.*` and `permission.*` events, and follows `session.execution.*` and `session.idle` for whether it's working. `attentionOf` in `labels.ts` defines this set, and the notifications below use the same function, without the question case.
 - **Next step footer:** each card waiting on the user ends with a footer naming what to do next. The text comes from `nextStep` in `labels.ts`, which the inbox shares: answer the question, or approve or deny the permission request, in the named session (for example "Feedback 1"); fix the problem, then retry (Failed); review the draft PR and mark it ready (Draft); check that the feedback session fixes what the PR needs (Responding to feedback); check the reply of a feedback session that finished without pushing; merge the PR (Ready to merge). Offline cards show no footer, matching their color.
-- **Paused cards** show a **Paused** chip and a muted, dashed border. `attentionOf` returns nothing for them, even while a session asks a question, so they get no attention color or footer, and drop out of the inbox, Next task and notifications. The titlebar count (`attentionCount`) leaves them out too. A session button still shows its orange dot. Unpausing doesn't notify, since nothing new happened; a later status change does.
+- **Paused cards** show a **Paused** chip and are slightly faded. `attentionOf` returns nothing for them, even while a session asks a question, so they get no attention color or footer, and drop out of the inbox, Next task and notifications. The titlebar count (`attentionCount`) leaves them out too. A session button still shows its waiting mark. Unpausing doesn't notify, since nothing new happened; a later status change does.
 - **Card actions** (in a menu). Every card first offers **Add Note**, or **Edit Note** and **Clear Note** when it has one. The note is a single-line prompt; one over 256 characters is refused with a toast and asked for again. Besides those, a paused card offers only Unpause and Abandon:
   - Pause (Initializing through Ready to merge)
   - Check now
@@ -289,21 +286,21 @@ The GUI part lives in `src/gui.tsx` and `src/gui/`. It's built with Vite to `dis
   - Re-run the current hook
   - Abandon… (with a destructive confirmation)
   - Remove from board (ended tasks only)
-- **Window task store** (`src/gui/tasks.ts`): each window keeps a copy of every task on every server it lists.
-  - It follows `ctx.servers.list()`. For each connected server it calls `server.client.rpc(Workflow)`: `ensureRunning`, then `listTasks`, then follows `taskUpdated` and `taskRemoved`. Events are live only and `events.on` ends when the stream drops, so it resubscribes and reloads whenever the server reconnects or its `client` changes.
-  - Tasks are keyed `${serverID}\n${taskID}` and carry the ID of the server they were loaded from. That server is the task's server for every action. It isn't stored in the task, because each client names the same server differently (`"sidecar"` locally, a URL elsewhere).
+- **Window task store** (`src/desktop/store.ts`): each window keeps a copy of every task on every server it lists.
+  - It follows `Servers.List()`. For each server in the `ready` state it calls the coordinator (`POST /api/rpc/opencode-workflow/<method>` with `{ input }`, through `Server.RequestAsync` with the server's key): `ensureRunning`, then `listTasks`. It follows `taskUpdated` and `taskRemoved` from every connected server with one `Server.OnEvent("rpc.opencode-workflow.", { server: "*" })`. Events are live only, so it reloads a server whenever it becomes `ready` again.
+  - Tasks are keyed `${serverID}\n${taskID}` and carry the ID of the server they were loaded from. That server is the task's server for every action. It isn't stored in the task, because each client names the same server differently (`"local"` for the app's own server, a URL or a source's key elsewhere).
   - It shows a toast on every status change, and opens each implementation or feedback session the coordinator starts as a background tab on the task's server when the project's `openStartedSessions` setting is on. It reads the setting with `getSettings` each time a session starts; when that fails, no tab opens.
-  - It calls `ctx.attention.notify` on entering Draft, Responding to feedback, Ready to merge or Failed, and once each time a feedback session stops without pushing. It compares against a plain copy of the previous task, because `reconcile` updates the stored task in place. The notification ID includes the server ID and is unique per change, so only one window notifies.
+  - It calls `Notifications.Notify` on entering Draft, Responding to feedback, Ready to merge or Failed, and once each time a feedback session stops without pushing. The notification ID includes the server ID and is unique per change, so only one window notifies.
 - **Several servers:** the rules live in `src/gui/servers.ts`, which is unit-tested.
   - **No plugin:** when `ensureRunning` fails with an RPC error, the server is skipped silently and tried again on its next connect. Other failures show a banner naming the server.
   - **Incompatible:** when `protocolVersion` isn't one the GUI supports, the server contributes no tasks and the board shows a short note.
   - **Duplicates:** servers that report the same `instanceID` are one machine; only one of them shows tasks and raises toasts, tabs and notifications. A connected server wins, then the `builtin` one, then a `local` one, then the first in list order.
   - **Offline:** when a server disconnects, its cards stay, dimmed and labelled "Offline", with the action menu and session buttons turned off, until it reconnects and reloads. A failed reload keeps the last cards too.
-  - **Title bar:** "Workflow (N need you)" counts Failed and Responding to feedback tasks on every connected server; offline servers are left out.
-  - **Project filter:** lists the projects of every shown server, keyed by server and project ID, with the server's name after the project when more than one server is in use. Projects with tasks on the board come first, then the rest, each group by name (`projectFilterOptions` in `labels.ts`). A project with tasks shows their count after its name, as in "web (3)". Every column counts, whatever the filter. The count is plain text because `Ui.Select` options are strings. Projects of servers hidden in Settings › Servers are still listed, because plugins can't see that flag.
-- **Settings:** a `SettingsPage` named "Workflow".
-  - It has a server picker (shown when more than one server is available, defaulting to the sidecar), a project picker for that server, defaulting to the focused session's project, and a Save action. Each coordinator stores the settings of its own projects; nothing is copied between machines.
-  - Its sections are Sessions (prompts, agent, model, and an **Open started sessions** switch), Worktree (branch name, base ref, issue ID pattern), Polling, Auto-start (the command, plus the latest run's error and output tail and any invalid IDs, refreshed every 10 seconds), and Hooks (timeout plus one script per status and sub-status). A last Shortcuts section lists each command with its effective keybind from `ctx.keybinds.keybind` as `Ui.Keybind` chips ("Not set" when unbound); it isn't per project and has nothing to save. Rebinding happens in the host's Settings > Shortcuts.
+  - **Title bar:** "Workflow (N)" counts Failed and Responding to feedback tasks on every connected server; offline servers are left out.
+  - **Project filter:** lists the projects of every shown server, keyed by server and project ID, with the server's name after the project when more than one server is in use. Projects with tasks on the board come first, then the rest, each group by name (`projectFilterOptions` in `labels.ts`). A project with tasks shows their count after its name, as in "web (3)". Every column counts, whatever the filter. The count is plain text because `ui.select` options are strings. Projects of servers hidden in Settings › Servers are still listed, because plugins can't see that flag.
+- **Settings:** a settings page (`ctx.AddSettingsPage`) named "Workflow". Its text fields are host editors (`ctx.CreateEditor`), made once at setup.
+  - It has a server picker (shown when more than one server is available, defaulting to the app's own server), a project picker for that server, defaulting to the focused session's project, and a Save action. Each coordinator stores the settings of its own projects; nothing is copied between machines.
+  - Its sections are Sessions (prompts, agent, model, and an **Open started sessions** switch), Worktree (branch name, base ref, issue ID pattern), Polling, Auto-start (the command, plus the latest run's error and output tail and any invalid IDs, refreshed every 10 seconds), and Hooks (timeout plus one script per status and sub-status). A last Shortcuts section lists each command with its effective keybind from `Commands.Keybind` as `ui.keybind` chips ("Not set" when unbound); it isn't per project and has nothing to save. Rebinding happens in the host's Settings > Shortcuts.
   - Empty fields are saved as unset.
 
 ## Build order

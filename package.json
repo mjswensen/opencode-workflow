@@ -6,28 +6,23 @@
   "exports": {
     ".": "./src/index.ts",
     "./rpc": "./src/rpc.ts",
-    "./gui-experimental": "./dist/gui-experimental.cjs"
+    "./gui-experimental": "./gui/plugin.toml"
   },
   "scripts": {
-    "build": "vite build",
-    "dev": "vite build --watch",
+    "build": "bun build src/desktop/index.ts --format=cjs --target=browser --external @opencode/plugin --external @opencode/ui --outfile gui/workflow.js",
     "test": "bun test",
-    "typecheck": "tsc"
+    "typecheck": "tsc -p . && tsc -p src/desktop"
   },
   "dependencies": {
-    "@opencode/plugin": "2.4.4",
+    "@opencode/plugin": "2.6.1",
     "zod": "^4"
   },
   "devDependencies": {
     "@types/bun": "latest",
-    "effect": "4.1.0",
-    "solid-js": "1.9.17",
-    "typescript": "^5",
-    "vite": "^7",
-    "vite-plugin-solid": "^2.11.17"
+    "typescript": "^5"
   },
   "files": [
     "src",
-    "dist"
+    "gui"
   ]
 }

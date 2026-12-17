@@ -122,15 +122,15 @@ describe("attentionCount", () => {
 })
 
 describe("defaultServer", () => {
-  const candidates = ["http://box", "sidecar", "http://other"]
+  const candidates = ["http://box", "local", "http://other"]
 
   test("uses the focused session's server when it can take tasks", () => {
     expect(defaultServer({ candidates, focused: "http://other", lastUsed: "http://box" })).toBe("http://other")
   })
 
-  test("then the last server used, then the sidecar, then the first", () => {
+  test("then the last server used, then the app's own server, then the first", () => {
     expect(defaultServer({ candidates, focused: "http://gone", lastUsed: "http://box" })).toBe("http://box")
-    expect(defaultServer({ candidates, lastUsed: "http://gone" })).toBe("sidecar")
+    expect(defaultServer({ candidates, lastUsed: "http://gone" })).toBe("local")
     expect(defaultServer({ candidates: ["http://box", "http://other"] })).toBe("http://box")
     expect(defaultServer({ candidates: [] })).toBeUndefined()
   })

@@ -3,25 +3,15 @@
     "target": "ES2022",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
-    "lib": [
-      "ES2022",
-      "DOM",
-      "DOM.Iterable"
-    ],
-    "types": [
-      "bun",
-      "vite/client"
-    ],
+    "lib": ["ES2022"],
+    "types": ["bun"],
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "verbatimModuleSyntax": false,
-    "jsx": "preserve",
-    "jsxImportSource": "solid-js"
+    "verbatimModuleSyntax": false
   },
-  "include": [
-    "src",
-    "test"
-  ]
+  "include": ["src", "test"],
+  // The Desktop GUI runs in OpenCode's plugin runtime, not Bun: it has its own globals and tsconfig.
+  "exclude": ["src/desktop"]
 }
