@@ -49,6 +49,7 @@ If the plugin's server part was already loaded before you added the GUI part, re
 
 - Click **Workflow** in the window titlebar, press `mod+shift+j`, or run **Workflow: Open board** from the command palette. Settings → Workflow → **Shortcuts** lists the plugin's keybinds; change them in Settings → Shortcuts.
 - Click **New task**, pick a project, and enter an issue ID. The task appears in **Initializing** and moves along by itself.
+- Agents can start tasks too. Every session has a `workflow_create_task` tool that takes an issue ID and creates a task in the session's own project, the same way **New task** does. For example, an automation can run in a project's folder and say "Start a workflow task for each issue labeled agent-ready that doesn't have one yet." The tool returns once the task exists; the worktree and implementation session follow in the background. It fails, with the reason, when the ID doesn't match the Issue ID pattern or the issue already has a task in progress. Unlike auto-start, it can start an issue whose earlier task has ended.
 - To have each session the plugin starts (implementation or feedback) open in a background tab, turn on **Open started sessions** in the project's settings. You can also click a card's session buttons to open its sessions. The **⋯** menu has Add Note (or Edit Note and Clear Note), Pause, Check now, Retry, Start feedback session, Ask in a new session, Re-run hook, Abandon and Remove from board. A Draft card also has a **Mark ready for review** button, which takes the PR out of draft on GitHub (`gh pr ready`) and checks it at once.
 - **Pause** puts a task on hold. The plugin stops polling its PR, running hooks, starting feedback sessions and, while Initializing, moving on to the next setup step. The card keeps its column, shows a **Paused** chip, and leaves the inbox and the titlebar count, with no notifications. Sessions already running aren't stopped. While paused, the **⋯** menu offers only **Unpause** and **Abandon**. Unpausing checks the PR at once, so hooks and a feedback session run for anything that changed while the task was paused.
 - **Ask in a new session** opens an empty session in the task's worktree, for example to ask about the diff. The card links to it as "Ask 1", "Ask 2" and so on, but it never changes the card's status or color; an orange dot on its button means it's waiting for your answer. It uses the project's agent and shares the worktree, so it can edit files. It's archived with the task's other sessions when the task ends.
@@ -150,7 +151,7 @@ bun run build      # bundles the Desktop GUI to gui/workflow.js
 ```
 
 ```sh
-bun test           # unit tests: status rules, poller, engine, lifecycle, auto-start, storage, settings form, server choice
+bun test           # unit tests: status rules, poller, engine, lifecycle, auto-start, agent tool, storage, settings form, server choice
 bun run typecheck
 ```
 
@@ -167,6 +168,7 @@ Editing `src/*.ts` hot-reloads the server part. The coordinator resumes from sto
 | `src/lifecycle.ts` | Hooks, feedback and ad-hoc sessions, cleanup and abandon. |
 | `src/autostart.ts` | Runs each project's auto-start command and creates its tasks. |
 | `src/rpc.ts` | The RPC contract shared by the server and the GUI. |
+| `src/tool.ts`, `src/bridge.ts` | The `workflow_create_task` agent tool, offered in every location, and how it reaches the home coordinator in-process. |
 | `gui/` | The Desktop GUI's plugin folder: `plugin.toml`, the `init.js` entry, icons, and the `workflow.js` bundle `bun run build` writes. |
 | `src/desktop/` | The Desktop GUI's source: task store, board, inbox, card actions and settings page. It runs in OpenCode's plugin runtime (`@opencode/plugin`, `@opencode/ui`) and has its own `tsconfig.json`. |
 | `src/gui/` | Plain rules the GUI shares with the tests: labels and attention, the inbox, the settings form, and showing several servers (`servers.ts`). |
