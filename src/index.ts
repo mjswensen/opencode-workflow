@@ -1,6 +1,7 @@
 import { homedir } from "node:os"
 import { Plugin } from "@opencode/plugin"
 import { AutoStarter } from "./autostart.js"
+import { createTaskThroughCoordinator, publishCreateTask } from "./bridge.js"
 import { Coordinator, CoordinatorError } from "./coordinator.js"
 import { Engine } from "./engine.js"
 import { FeedbackWatcher } from "./feedback-watcher.js"
@@ -11,6 +12,7 @@ import { makePorts } from "./ports.js"
 import { Workflow } from "./rpc.js"
 import type { Task } from "./schema.js"
 import { PROTOCOL_VERSION, Store } from "./store.js"
+import { createTaskTool } from "./tool.js"
 
 export const PLUGIN_ID = "opencode-workflow"
 
@@ -55,9 +57,16 @@ async function watchSessions(ctx: Plugin.Context, watcher: FeedbackWatcher, sign
 export default Plugin.define({
   id: PLUGIN_ID,
   async setup(ctx) {
+    const home = homedir()
+    // Sessions see the tools of the location they run in, so every instance offers the tool. It reaches the home
+    // coordinator in-process (see bridge.ts), because `ctx.rpc` only reaches this location's own handlers.
+    const tool = await ctx.tool.transform((editor) =>
+      editor.add(createTaskTool({ location: ctx.location, home, createTask: createTaskThroughCoordinator })),
+    )
+
     // Every location loads this plugin. Only the home-directory instance coordinates;
-    // the rest stay inert so there is exactly one writer of workflow state.
-    if (ctx.location.directory !== homedir()) return
+    // the rest only offer the tool, so there is exactly one writer of workflow state.
+    if (ctx.location.directory !== home) return () => tool.dispose()
 
     const startedAt = Date.now()
     // Assigned once the RPC is registered; tasks can't change before then.
@@ -87,6 +96,12 @@ export default Plugin.define({
     const autoStarter = new AutoStarter(coordinator, ports, { log, onCreated: (task) => void engine.start(task.id) })
     const events = new AbortController()
 
+    const createTask = async (input: { projectID: string; projectDirectory: string; issueID: string }) => {
+      const task = await coordinator.createTask(input)
+      void engine.start(task.id)
+      return { task }
+    }
+
     const registration = await ctx.rpc.register(Workflow, {
       ensureRunning: async () => ({
         directory: ctx.location.directory,
@@ -101,16 +116,7 @@ export default Plugin.define({
         const task = coordinator.getTask(taskID)
         return task ? { task } : context.error("not_found", `Unknown task ${taskID}`, { taskID })
       },
-      createTask: (input, context) =>
-        declared(
-          async () => {
-            const task = await coordinator.createTask(input)
-            void engine.start(task.id)
-            return { task }
-          },
-          ["invalid_issue_id", "duplicate"] as const,
-          context.error,
-        ),
+      createTask: (input, context) => declared(() => createTask(input), ["invalid_issue_id", "duplicate"] as const, context.error),
       retryTask: ({ taskID }, context) =>
         declared(async () => ({ task: await engine.retry(taskID) }), ["not_found", "invalid_state"] as const, context.error),
       abandonTask: ({ taskID }, context) =>
@@ -203,8 +209,11 @@ export default Plugin.define({
     autoStarter.start()
     feedbackWatcher.start()
     void watchSessions(ctx, feedbackWatcher, events.signal)
+    const unpublish = publishCreateTask(createTask)
     log(`coordinator ready in ${ctx.location.directory} with ${coordinator.listTasks().length} task(s)`)
-    return () => {
+    return async () => {
+      unpublish()
+      await tool.dispose()
       poller.stop()
       autoStarter.stop()
       feedbackWatcher.stop()

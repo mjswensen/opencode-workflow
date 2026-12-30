@@ -80,6 +80,13 @@ Initializing → Implementing is one-way. From Implementing on, once a PR exists
 - **Failures:** a non-zero exit, a timeout or a spawn failure is recorded with the tail of stderr and stdout; that run's output isn't used. Neither failures nor invalid IDs stop the loop.
 - **Status:** the latest run per project, in memory: when it ran, the error, and the invalid IDs of the latest successful run (each once). `getAutoStartStatus` returns it, and Settings shows it.
 
+### 1b. Agent tool
+- **Tool:** `workflow_create_task { issueID }`, so an agent (for example in a session an automation started) can start a task without the GUI. It creates the task the same way New task does: same validation and duplicate check, no `autoStarted`, and Initializing starts in the background. It returns the task ID once the task is stored.
+- **Project:** the calling session's location: `projectID` is `location.project.id` and `projectDirectory` is `location.project.canonical`, as the GUI sends. A session in a task's worktree therefore creates tasks in the worktree's project. A session at the home directory is refused, since it has no project.
+- **Every location offers it:** a session sees the tools of its own location, so each instance registers the tool, not just the coordinator.
+- **Reaching the coordinator:** `ctx.rpc` only reaches handlers registered at the caller's own location (`rpc.unavailable` otherwise; checked on OpenCode 2.5.1), so the tool can't call `createTask` over RPC. All locations run in one server process, so the coordinator publishes its create function on `globalThis` under `Symbol.for("opencode-workflow.coordinator.createTask")` once it's ready and withdraws it on cleanup (`src/bridge.ts`). With nothing published, the tool fails with "The workflow coordinator isn't running".
+- **Errors:** validation and duplicate failures come back as tool errors with the coordinator's message; a duplicate names the active task.
+
 ### 2. Initializing
 1. Call `ctx.worktree.create({ projectID, name: issueID, branch: baseRef || undefined })`.
    - The worktree's location comes from OpenCode's `worktree.directory` config.
