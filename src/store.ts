@@ -105,4 +105,21 @@ export class Store {
     const ids = await this.autoStarted(projectID)
     if (!ids.includes(issueID)) await this.kv.set(autoStartedKey(projectID), [...ids, issueID])
   }
+
+  /** The project's settings as stored, or undefined when it has none (unlike `getSettings`, which defaults to `{}`). */
+  async storedSettings(projectID: string): Promise<Settings | undefined> {
+    const raw = await this.kv.get(settingsKey(projectID))
+    if (raw === undefined || raw === null) return undefined
+    const parsed = Settings.safeParse(raw)
+    return parsed.success ? parsed.data : undefined
+  }
+
+  removeSettings(projectID: string) {
+    return this.kv.remove(settingsKey(projectID))
+  }
+
+  async setAutoStarted(projectID: string, issueIDs: readonly string[]) {
+    if (issueIDs.length) await this.kv.set(autoStartedKey(projectID), [...issueIDs])
+    else await this.kv.remove(autoStartedKey(projectID))
+  }
 }

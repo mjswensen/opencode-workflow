@@ -152,6 +152,44 @@ export class Coordinator {
     })
   }
 
+  /**
+   * Moves the workflow's data from one project ID to another. OpenCode does this for its own data when a folder starts
+   * resolving to a new project (it archives the old one), but it doesn't know about plugin storage. Tasks keep their
+   * IDs and only change `projectID`. Settings move unless both projects have their own, which are then left as they
+   * are (`"kept"`) for the user to sort out; auto-start history is merged. Running again finds nothing left to move.
+   */
+  moveProject(from: string, to: string) {
+    return this.exclusive(async () => {
+      if (!from || !to || from === to) {
+        throw new CoordinatorError("invalid_move", "Pick two different projects", { from, to })
+      }
+      const store = this.deps.store
+      const tasks = this.listTasks({ projectID: from })
+      for (const task of tasks) await this.persist({ ...task, projectID: to, updatedAt: this.now() }, task)
+
+      let settings: "moved" | "kept" | "none" = "none"
+      const fromSettings = await store.storedSettings(from)
+      if (fromSettings) {
+        const toSettings = await store.storedSettings(to)
+        if (!toSettings || Object.keys(toSettings).length === 0) {
+          await store.saveSettings(to, fromSettings)
+          await store.removeSettings(from)
+          settings = "moved"
+        } else if (Object.keys(fromSettings).length === 0) {
+          await store.removeSettings(from)
+        } else settings = "kept"
+      }
+
+      const fromStarted = await store.autoStarted(from)
+      if (fromStarted.length) {
+        const toStarted = await store.autoStarted(to)
+        await store.setAutoStarted(to, [...new Set([...toStarted, ...fromStarted])])
+        await store.setAutoStarted(from, [])
+      }
+      return { tasks: tasks.length, settings, autoStarted: fromStarted.length }
+    })
+  }
+
   private async persist(input: Task, previous: Task | undefined) {
     // Drop keys set to `undefined` (e.g. a cleared error): the RPC layer can't encode them,
     // and this keeps the in-memory copy identical to what storage returns after a restart.

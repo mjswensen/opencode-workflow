@@ -148,7 +148,18 @@ function projectFilterOptions(projects, taskProjectKeys, serverName) {
   for (const key of taskProjectKeys)
     counts.set(key, (counts.get(key) ?? 0) + 1);
   const name = (p) => serverName ? `${p.name} · ${serverName(p.server)}` : p.name;
-  return projects.map((p) => ({ key: p.key, name: name(p), count: counts.get(p.key) ?? 0 })).sort((a, b) => Number(b.count > 0) - Number(a.count > 0) || a.name.localeCompare(b.name)).map((p) => ({ value: p.key, label: p.count ? `${p.name} (${p.count})` : p.name }));
+  return projects.map((p) => ({ key: p.key, name: name(p), count: counts.get(p.key) ?? 0, archived: p.archived })).filter((p) => p.count > 0 || !p.archived).sort((a, b) => Number(b.count > 0) - Number(a.count > 0) || a.name.localeCompare(b.name)).map((p) => ({ value: p.key, label: p.count ? `${p.name} (${p.count})` : p.name }));
+}
+function resolveProject(projects, task2) {
+  return projects.find((p) => p.server === task2.server && p.id === task2.projectID) ?? projects.find((p) => p.server === task2.server && !p.archived && p.directory === task2.projectDirectory);
+}
+function replacedProjects(projects) {
+  return projects.flatMap((old) => {
+    if (!old.archived)
+      return [];
+    const active = projects.filter((p) => !p.archived && p.server === old.server && p.directory === old.directory);
+    return active.length === 1 && active[0].id !== old.id ? [{ server: old.server, from: old.id, to: active[0].id }] : [];
+  });
 }
 var projectName = (directory) => directory.split("/").filter(Boolean).at(-1) ?? directory;
 var AVATAR_COLORS = ["orange", "yellow", "cyan", "green", "red", "pink", "blue", "purple", "gray"];
@@ -202,8 +213,9 @@ function services(ctx) {
     Commands: ctx.GetService("Commands")
   };
 }
-async function listProjects(host, server) {
-  const res = await host.Server.RequestAsync("GET", "/api/project", undefined, { server });
+async function listProjects(host, server, opts = {}) {
+  const path = opts.archived ? "/api/project?archived=true" : "/api/project";
+  const res = await host.Server.RequestAsync("GET", path, undefined, { server });
   if (!res.ok || !Array.isArray(res.json))
     throw new Error(res.error || res.json?.message || `HTTP ${res.status}`);
   return res.json.map((p) => ({
@@ -212,7 +224,8 @@ async function listProjects(host, server) {
     id: p.id,
     directory: p.canonical,
     name: p.name || projectName(p.canonical),
-    icon: p.icon
+    icon: p.icon,
+    archived: p.time?.archived !== undefined
   })).sort((a, b) => a.name.localeCompare(b.name));
 }
 async function newTask(host, store, preferred) {
@@ -527,12 +540,37 @@ function createBoard(ctx, host, store, busy) {
     projectsFor = key;
     task.spawn(async () => {
       const previous = projects;
-      const lists = await Promise.all(servers.map((server) => listProjects(host, server).catch(() => previous.filter((p) => p.server === server))));
+      const lists = await Promise.all(servers.map((server) => listProjects(host, server, { archived: true }).catch(() => previous.filter((p) => p.server === server))));
       if (projectsFor !== key)
         return;
       projects = lists.flat();
       local.Fire();
+      adoptReplaced();
     });
+  };
+  const adoptAsked = new Set;
+  const adoptReplaced = () => {
+    for (const move of replacedProjects(projects)) {
+      const key = `${move.server}
+${move.from}
+${move.to}`;
+      if (adoptAsked.has(key))
+        continue;
+      adoptAsked.add(key);
+      task.spawn(async () => {
+        const result = await store.rpc(move.server)("adoptProject", { from: move.from, to: move.to }).catch(() => {
+          return;
+        });
+        if (!result || !result.tasks && result.settings === "none" && !result.autoStarted)
+          return;
+        const name = projects.find((p) => p.server === move.server && p.id === move.to)?.name ?? "A project";
+        host.Toast.Show({
+          variant: result.settings === "kept" ? "default" : "success",
+          title: `Moved ${name}'s workflow to its new project`,
+          description: result.settings === "kept" ? "Both projects had their own settings, so the old project's settings were left in place." : `${result.tasks} task${result.tasks === 1 ? "" : "s"}${result.settings === "moved" ? " and its settings" : ""}`
+        });
+      });
+    }
   };
   store.changed.Connect(() => {
     if (host.Dialog.IsOpen("board"))
@@ -550,9 +588,11 @@ function createBoard(ctx, host, store, busy) {
       host.Dialog.Close();
   };
   const toggle = () => host.Dialog.IsOpen("board") ? close() : open();
-  const matchesFilter = (entry) => projectFilter === "all" || serverKey(entry.server, entry.task.projectID) === projectFilter;
+  const resolve = (entry) => resolveProject(projects, { server: entry.server, ...entry.task });
+  const projectKeyOf = (entry) => resolve(entry)?.key ?? serverKey(entry.server, entry.task.projectID);
+  const matchesFilter = (entry) => projectFilter === "all" || projectKeyOf(entry) === projectFilter;
   const projectOf = (entry) => {
-    const project = projects.find((p) => p.key === serverKey(entry.server, entry.task.projectID));
+    const project = resolve(entry);
     return { name: project?.name ?? projectName(entry.task.projectDirectory), icon: project?.icon };
   };
   const avatar = (key, project) => {
@@ -849,7 +889,7 @@ function createBoard(ctx, host, store, busy) {
           value: projectFilter,
           options: [
             { value: "all", label: "All projects" },
-            ...projectFilterOptions(projects, tasks.map((entry) => serverKey(entry.server, entry.task.projectID)), multiServer ? store.serverName : undefined)
+            ...projectFilterOptions(projects, tasks.map(projectKeyOf), multiServer ? store.serverName : undefined)
           ],
           onChange: (event) => {
             if (typeof event.value === "string") {

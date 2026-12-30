@@ -12,6 +12,7 @@ export interface ProjectOption {
   directory: string
   name: string
   icon?: ProjectIcon
+  archived?: boolean
 }
 
 /** The host services the GUI uses, fetched once per window. */
@@ -31,11 +32,21 @@ export function services(ctx: WindowContext) {
 
 export type Services = ReturnType<typeof services>
 
-/** The projects on one server, by name. */
-export async function listProjects(host: Services, server: string): Promise<ProjectOption[]> {
-  const res = await host.Server.RequestAsync("GET", "/api/project", undefined, { server })
+/**
+ * The projects on one server, by name. Archived projects are left out unless asked for: the board needs them because
+ * tasks keep the project they were created in, which can be archived later (and a directory then gets a new project).
+ */
+export async function listProjects(
+  host: Services,
+  server: string,
+  opts: { archived?: boolean } = {},
+): Promise<ProjectOption[]> {
+  const path = opts.archived ? "/api/project?archived=true" : "/api/project"
+  const res = await host.Server.RequestAsync("GET", path, undefined, { server })
   if (!res.ok || !Array.isArray(res.json)) throw new Error(res.error || res.json?.message || `HTTP ${res.status}`)
-  return (res.json as { id: string; canonical: string; name?: string; icon?: ProjectIcon }[])
+  return (
+    res.json as { id: string; canonical: string; name?: string; icon?: ProjectIcon; time?: { archived?: number } }[]
+  )
     .map((p) => ({
       key: serverKey(server, p.id),
       server,
@@ -43,6 +54,7 @@ export async function listProjects(host: Services, server: string): Promise<Proj
       directory: p.canonical,
       name: p.name || projectName(p.canonical),
       icon: p.icon,
+      archived: p.time?.archived !== undefined,
     }))
     .sort((a, b) => a.name.localeCompare(b.name))
 }

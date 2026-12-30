@@ -127,6 +127,15 @@ export const Workflow = Rpc.define({
       output: z.object({ settings: Settings }),
       errors: { invalid_settings: z.object({ message: z.string() }) },
     },
+    /**
+     * Moves the workflow's tasks, settings and auto-start history from a project OpenCode replaced (archived because its
+     * folder now resolves to another project) to its replacement. Does nothing when there is nothing to move.
+     */
+    adoptProject: {
+      input: z.object({ from: z.string(), to: z.string() }),
+      output: z.object({ tasks: z.number(), settings: z.enum(["moved", "kept", "none"]), autoStarted: z.number() }),
+      errors: { invalid_move: z.object({ from: z.string(), to: z.string() }) },
+    },
     /** The project's latest auto-start run. `status` is missing while auto-start is off or hasn't run yet. */
     getAutoStartStatus: {
       input: ProjectRef,

@@ -40,6 +40,10 @@ export interface WorkflowMethods {
   getSettings: [{ projectID: string }, { settings: Settings }]
   saveSettings: [{ projectID: string; settings: Settings & { projectDirectory?: string } }, { settings: Settings }]
   getAutoStartStatus: [{ projectID: string }, { status?: AutoStartStatus }]
+  adoptProject: [
+    { from: string; to: string },
+    { tasks: number; settings: "moved" | "kept" | "none"; autoStarted: number },
+  ]
 }
 
 export type Rpc = <M extends keyof WorkflowMethods>(

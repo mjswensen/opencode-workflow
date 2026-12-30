@@ -168,3 +168,52 @@ describe("load", () => {
     expect(restored.coordinator.listTasks()).toHaveLength(150)
   })
 })
+
+describe("moveProject", () => {
+  test("moves tasks, settings and auto-start history to the new project", async () => {
+    const { kv, coordinator, events } = setup()
+    await coordinator.saveSettings("old", { implementationPrompt: "go {{issueId}}", projectDirectory: "/repo" })
+    const task = await coordinator.createTask({ ...input, projectID: "old" }, { autoStarted: true })
+    events.length = 0
+
+    expect(await coordinator.moveProject("old", "new")).toEqual({ tasks: 1, settings: "moved", autoStarted: 1 })
+
+    const moved = coordinator.getTask(task.id)
+    expect(moved).toMatchObject({ id: task.id, projectID: "new", projectDirectory: "/repo" })
+    expect(kv.data.get(`task/${task.id}`)).toEqual(moved)
+    expect(events.map((e) => e.task.projectID)).toEqual(["new"])
+    expect(await coordinator.getSettings("new")).toMatchObject({ implementationPrompt: "go {{issueId}}" })
+    expect(kv.data.has("settings/old")).toBe(false)
+    expect(kv.data.get("autostarted/new")).toEqual(["ENG-1"])
+    expect(kv.data.has("autostarted/old")).toBe(false)
+    // Auto-start remembers the issue under the new project, so it isn't started again.
+    expect((await rejection(coordinator.createTask({ ...input, projectID: "new" }, { autoStarted: true }))).type).toBe(
+      "duplicate",
+    )
+  })
+
+  test("leaves both projects' settings alone when each has its own, and merges auto-start history", async () => {
+    const { kv, coordinator } = setup()
+    await coordinator.saveSettings("old", { implementationPrompt: "old" })
+    await coordinator.saveSettings("new", { implementationPrompt: "new" })
+    kv.data.set("autostarted/old", ["A-1"])
+    kv.data.set("autostarted/new", ["A-2"])
+
+    expect(await coordinator.moveProject("old", "new")).toEqual({ tasks: 0, settings: "kept", autoStarted: 1 })
+    expect(await coordinator.getSettings("old")).toEqual({ implementationPrompt: "old" })
+    expect(await coordinator.getSettings("new")).toEqual({ implementationPrompt: "new" })
+    expect(kv.data.get("autostarted/new")).toEqual(["A-2", "A-1"])
+  })
+
+  test("does nothing the second time", async () => {
+    const { coordinator } = setup()
+    await coordinator.saveSettings("old", { implementationPrompt: "x" })
+    await coordinator.moveProject("old", "new")
+    expect(await coordinator.moveProject("old", "new")).toEqual({ tasks: 0, settings: "none", autoStarted: 0 })
+  })
+
+  test("refuses a move onto itself", async () => {
+    const { coordinator } = setup()
+    expect((await rejection(coordinator.moveProject("p1", "p1"))).type).toBe("invalid_move")
+  })
+})

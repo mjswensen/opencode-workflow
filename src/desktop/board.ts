@@ -9,6 +9,8 @@ import {
   projectFilterOptions,
   projectName,
   type ProjectIcon,
+  replacedProjects,
+  resolveProject,
   sessionLabel,
   STATUS_LABELS,
   SUB_STATUS_LABELS,
@@ -66,12 +68,38 @@ export function createBoard(ctx: WindowContext, host: Services, store: TaskStore
     task.spawn(async () => {
       const previous = projects
       const lists = await Promise.all(
-        servers.map((server) => listProjects(host, server).catch(() => previous.filter((p) => p.server === server))),
+        servers.map((server) => listProjects(host, server, { archived: true }).catch(() => previous.filter((p) => p.server === server))),
       )
       if (projectsFor !== key) return
       projects = lists.flat()
       local.Fire()
+      adoptReplaced()
     })
+  }
+
+  // When OpenCode gives a folder a new project it archives the old one, but the workflow's tasks and settings stay
+  // under the old ID. Each move is asked for once per window; the coordinator does nothing when nothing is left.
+  const adoptAsked = new Set<string>()
+  const adoptReplaced = () => {
+    for (const move of replacedProjects(projects)) {
+      const key = `${move.server}\n${move.from}\n${move.to}`
+      if (adoptAsked.has(key)) continue
+      adoptAsked.add(key)
+      task.spawn(async () => {
+        // An older coordinator doesn't know the method; its data simply stays put.
+        const result = await store.rpc(move.server)("adoptProject", { from: move.from, to: move.to }).catch(() => undefined)
+        if (!result || (!result.tasks && result.settings === "none" && !result.autoStarted)) return
+        const name = projects.find((p) => p.server === move.server && p.id === move.to)?.name ?? "A project"
+        host.Toast.Show({
+          variant: result.settings === "kept" ? "default" : "success",
+          title: `Moved ${name}'s workflow to its new project`,
+          description:
+            result.settings === "kept"
+              ? "Both projects had their own settings, so the old project's settings were left in place."
+              : `${result.tasks} task${result.tasks === 1 ? "" : "s"}${result.settings === "moved" ? " and its settings" : ""}`,
+        })
+      })
+    }
   }
   store.changed.Connect(() => {
     if (host.Dialog.IsOpen("board")) loadProjects()
@@ -88,11 +116,14 @@ export function createBoard(ctx: WindowContext, host: Services, store: TaskStore
   }
   const toggle = () => (host.Dialog.IsOpen("board") ? close() : open())
 
-  const matchesFilter = (entry: ServerTask) =>
-    projectFilter === "all" || serverKey(entry.server, entry.task.projectID) === projectFilter
+  const resolve = (entry: ServerTask) => resolveProject(projects, { server: entry.server, ...entry.task })
+  /** The filter key of a task's project, which may be a stand-in when the task's own project is gone. */
+  const projectKeyOf = (entry: ServerTask) => resolve(entry)?.key ?? serverKey(entry.server, entry.task.projectID)
+
+  const matchesFilter = (entry: ServerTask) => projectFilter === "all" || projectKeyOf(entry) === projectFilter
 
   const projectOf = (entry: ServerTask) => {
-    const project = projects.find((p) => p.key === serverKey(entry.server, entry.task.projectID))
+    const project = resolve(entry)
     return { name: project?.name ?? projectName(entry.task.projectDirectory), icon: project?.icon }
   }
 
@@ -494,7 +525,7 @@ export function createBoard(ctx: WindowContext, host: Services, store: TaskStore
             { value: "all", label: "All projects" },
             ...projectFilterOptions(
               projects,
-              tasks.map((entry) => serverKey(entry.server, entry.task.projectID)),
+              tasks.map(projectKeyOf),
               multiServer ? store.serverName : undefined,
             ),
           ],

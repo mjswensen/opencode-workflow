@@ -1,5 +1,56 @@
 import { describe, expect, test } from "bun:test"
-import { ATTENTION_LABELS, type Attention, attentionOf, projectAvatar, projectFilterOptions } from "../src/gui/labels.js"
+import {
+  ATTENTION_LABELS,
+  type Attention,
+  attentionOf,
+  projectAvatar,
+  projectFilterOptions,
+  replacedProjects,
+  resolveProject,
+} from "../src/gui/labels.js"
+
+describe("replacedProjects", () => {
+  test("pairs an archived project with the one active project for its folder on the same server", () => {
+    expect(
+      replacedProjects([
+        { server: "s", id: "old", directory: "/jump", archived: true },
+        { server: "s", id: "new", directory: "/jump" },
+        { server: "b", id: "elsewhere", directory: "/jump" },
+        { server: "s", id: "web", directory: "/web" },
+      ]),
+    ).toEqual([{ server: "s", from: "old", to: "new" }])
+  })
+
+  test("skips an archived project with no active replacement, or more than one", () => {
+    expect(replacedProjects([{ server: "s", id: "old", directory: "/jump", archived: true }])).toEqual([])
+    expect(
+      replacedProjects([
+        { server: "s", id: "old", directory: "/jump", archived: true },
+        { server: "s", id: "a", directory: "/jump" },
+        { server: "s", id: "b", directory: "/jump" },
+      ]),
+    ).toEqual([])
+  })
+})
+
+describe("resolveProject", () => {
+  const projects = [
+    { server: "s", id: "old", directory: "/jump", archived: true },
+    { server: "s", id: "new", directory: "/jump" },
+    { server: "b", id: "other", directory: "/web" },
+  ]
+  const task = (projectID: string, projectDirectory = "/jump", server = "s") => ({ server, projectID, projectDirectory })
+
+  test("prefers the task's own project, even when archived", () => {
+    expect(resolveProject(projects, task("old"))?.id).toBe("old")
+  })
+
+  test("falls back to the active project for the task's directory on the same server", () => {
+    expect(resolveProject(projects, task("deleted"))?.id).toBe("new")
+    expect(resolveProject(projects.slice(0, 1), task("deleted"))).toBeUndefined()
+    expect(resolveProject(projects, task("deleted", "/web"))).toBeUndefined()
+  })
+})
 
 describe("projectFilterOptions", () => {
   const projects = [
@@ -21,6 +72,18 @@ describe("projectFilterOptions", () => {
   test("names the server when there are several", () => {
     expect(projectFilterOptions(projects.slice(3), ["b:zeta"], (s) => (s === "b" ? "box" : s))).toEqual([
       { value: "b:zeta", label: "zeta · box (1)" },
+    ])
+  })
+
+  test("offers an archived project only while it has tasks", () => {
+    const archived = [
+      { key: "s:old", name: "old", server: "s", archived: true },
+      { key: "s:gone", name: "gone", server: "s", archived: true },
+      { key: "s:new", name: "new", server: "s" },
+    ]
+    expect(projectFilterOptions(archived, ["s:old"])).toEqual([
+      { value: "s:old", label: "old (1)" },
+      { value: "s:new", label: "new" },
     ])
   })
 })
