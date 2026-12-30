@@ -23,6 +23,7 @@ Source draft: Notion page "OpenCode workflow plugin". This file is the agreed de
   - `settings/<projectID>`: the project's settings.
   - `autostarted/<projectID>`: the issue IDs auto-start has started a task for, so a removed task doesn't start again.
   - `instance`: the coordinator's `instanceID`, a random ID made on first start and kept.
+  - **Replaced projects:** when a folder starts resolving to a new project ID, OpenCode copies its own project data to the new project and archives the old one, but it doesn't touch plugin storage. `adoptProject` moves the workflow's data across: tasks keep their task IDs and only change `projectID`, settings move unless both projects have their own (then neither is changed), and the auto-start lists are merged. Server plugins can't list projects, so the board starts the move (see *Project filter* under GUI).
 - **Core logic:** a pure function `(task, prSnapshot, settings) → { status, subStatus, actions, hooks }`, unit-tested with `bun test`. `gh`, `git`, shell execution and `ctx` sit behind small adapters that tests replace. The GUI's pure rules (`labels.ts`, `settings-form.ts`, `servers.ts`) are unit-tested; the rest of the GUI is tested by hand.
 - **Shell execution:**
   - Scripts, `gh` and `git` run with `Bun.spawn` through the user's login shell, so they get the user's `PATH` and auth.
@@ -212,10 +213,11 @@ Abandon asks for confirmation.
 - `getSettings`
 - `saveSettings`
 - `getAutoStartStatus`, the project's latest auto-start run; missing while auto-start is off or hasn't run
+- `adoptProject { from, to }`, which moves the workflow's data from a replaced project to its replacement and reports what moved; it does nothing when nothing is left to move
 
 **Events:** `taskUpdated { task, previousStatus? }` and `taskRemoved { taskID }`.
 
-**Errors:** expected failures are typed RPC errors: `not_found`, `invalid_issue_id`, `duplicate`, `invalid_state`, `invalid_settings` and `github_failed`.
+**Errors:** expected failures are typed RPC errors: `not_found`, `invalid_issue_id`, `duplicate`, `invalid_state`, `invalid_settings`, `github_failed` and `invalid_move`.
 
 ## Prompt interpolation
 
@@ -298,6 +300,7 @@ The GUI part is the plugin folder `gui/`: `plugin.toml` (id `opencode-workflow`,
   - **Offline:** when a server disconnects, its cards stay, dimmed and labelled "Offline", with the action menu and session buttons turned off, until it reconnects and reloads. A failed reload keeps the last cards too.
   - **Title bar:** "Workflow (N)" counts Failed and Responding to feedback tasks on every connected server; offline servers are left out.
   - **Project filter:** lists the projects of every shown server, keyed by server and project ID, with the server's name after the project when more than one server is in use. Projects with tasks on the board come first, then the rest, each group by name (`projectFilterOptions` in `labels.ts`). A project with tasks shows their count after its name, as in "web (3)". Every column counts, whatever the filter. The count is plain text because `ui.select` options are strings. Projects of servers hidden in Settings › Servers are still listed, because plugins can't see that flag.
+  - **Archived projects:** the board lists projects with `archived=true`, because a task keeps the project it was created in after that project is archived. The filter offers an archived project only while it has tasks. A task whose project is gone shows under the active project for its directory on the same server (`resolveProject`). An archived project whose directory has exactly one active project on the same server was replaced by it (`replacedProjects`), and the board calls `adoptProject` for that pair once per window. A toast says what moved; an older coordinator without the method is skipped silently.
 - **Settings:** a settings page (`ctx.AddSettingsPage`) named "Workflow". Its text fields are host editors (`ctx.CreateEditor`), made once at setup.
   - It has a server picker (shown when more than one server is available, defaulting to the app's own server), a project picker for that server, defaulting to the focused session's project, and a Save action. Each coordinator stores the settings of its own projects; nothing is copied between machines.
   - Its sections are Sessions (prompts, agent, model, and an **Open started sessions** switch), Worktree (branch name, base ref, issue ID pattern), Polling, Auto-start (the command, plus the latest run's error and output tail and any invalid IDs, refreshed every 10 seconds), and Hooks (timeout plus one script per status and sub-status). A last Shortcuts section lists each command with its effective keybind from `Commands.Keybind` as `ui.keybind` chips ("Not set" when unbound); it isn't per project and has nothing to save. Rebinding happens in the host's Settings > Shortcuts.

@@ -97,10 +97,10 @@ export const COLUMNS: { id: string; title: string; statuses: Status[]; collapsib
 /**
  * The project filter's choices: projects with tasks on the board first, then the rest, each group by name. A project
  * with tasks shows how many (every column counts, whatever the filter). `Ui.Select` labels are plain text, so the
- * count is appended to the name.
+ * count is appended to the name. An archived project is offered only while it has tasks.
  */
 export function projectFilterOptions(
-  projects: readonly { key: string; name: string; server: string }[],
+  projects: readonly { key: string; name: string; server: string; archived?: boolean }[],
   taskProjectKeys: readonly string[],
   serverName?: (server: string) => string,
 ): { value: string; label: string }[] {
@@ -108,9 +108,40 @@ export function projectFilterOptions(
   for (const key of taskProjectKeys) counts.set(key, (counts.get(key) ?? 0) + 1)
   const name = (p: { name: string; server: string }) => (serverName ? `${p.name} · ${serverName(p.server)}` : p.name)
   return projects
-    .map((p) => ({ key: p.key, name: name(p), count: counts.get(p.key) ?? 0 }))
+    .map((p) => ({ key: p.key, name: name(p), count: counts.get(p.key) ?? 0, archived: p.archived }))
+    .filter((p) => p.count > 0 || !p.archived)
     .sort((a, b) => Number(b.count > 0) - Number(a.count > 0) || a.name.localeCompare(b.name))
     .map((p) => ({ value: p.key, label: p.count ? `${p.name} (${p.count})` : p.name }))
+}
+
+/**
+ * The project a task belongs to: the one it was created in, else (when that project is gone from the server) the
+ * active project on the same server for the task's directory, since OpenCode gives a directory a new project when its
+ * old one is removed.
+ */
+export function resolveProject<P extends { server: string; id: string; directory: string; archived?: boolean }>(
+  projects: readonly P[],
+  task: { server: string; projectID: string; projectDirectory: string },
+): P | undefined {
+  return (
+    projects.find((p) => p.server === task.server && p.id === task.projectID) ??
+    projects.find((p) => p.server === task.server && !p.archived && p.directory === task.projectDirectory)
+  )
+}
+
+/**
+ * Projects OpenCode replaced: an archived project whose folder now belongs to exactly one active project on the same
+ * server. OpenCode archives the old project itself when a folder starts resolving to a new one, so these are the
+ * moves the workflow's own data still needs.
+ */
+export function replacedProjects(
+  projects: readonly { server: string; id: string; directory: string; archived?: boolean }[],
+): { server: string; from: string; to: string }[] {
+  return projects.flatMap((old) => {
+    if (!old.archived) return []
+    const active = projects.filter((p) => !p.archived && p.server === old.server && p.directory === old.directory)
+    return active.length === 1 && active[0]!.id !== old.id ? [{ server: old.server, from: old.id, to: active[0]!.id }] : []
+  })
 }
 
 export const projectName = (directory: string) => directory.split("/").filter(Boolean).at(-1) ?? directory

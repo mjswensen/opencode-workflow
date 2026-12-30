@@ -169,6 +169,18 @@ export default Plugin.define({
           ["invalid_settings"] as const,
           context.error,
         ),
+      adoptProject: ({ from, to }, context) =>
+        declared(
+          async () => {
+            const result = await coordinator.moveProject(from, to)
+            if (result.tasks || result.settings !== "none" || result.autoStarted) {
+              log(`moved project ${from} to ${to}: ${JSON.stringify(result)}`)
+            }
+            return result
+          },
+          ["invalid_move"] as const,
+          context.error,
+        ),
       getAutoStartStatus: async ({ projectID }) => {
         const status = autoStarter.status(projectID)
         return status ? { status } : {}
